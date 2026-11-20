@@ -64,6 +64,11 @@ Each agent looks for: bugs; rule questions (behaviour the code does that the own
 tests that cannot fail or test the wrong thing; comments that break the `CLAUDE.md` comment
 rules; copied knowledge (DRY); dead code.
 
+Two drawings or two code paths for one piece are not copied knowledge until the owner's direction
+for that piece says they show the same state. They can be two moments of the piece's life drawn
+apart. Search the memory and the user messages in the past session transcripts for the piece's
+name. With no direction found, file the item under R, quoting what each version shows.
+
 Then run, on the same commit:
 
 - `/code-review high`
