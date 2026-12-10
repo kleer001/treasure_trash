@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain } from '../src/rules.js';
+import { explain, GLASS } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
 const S = (grid, water) => toState({ id: 't', grid, water });
@@ -67,18 +67,57 @@ test('a pane shoved onto tar or grease shatters, and its glass takes the cell', 
   for (const ter of 'T%') assert.equal(toWater(push(S(['@g---E'], [`--${ter}---`]), 'r'))[0][2], '*', ter);
 });
 
-test('a pane with nowhere to break rides intact, and against water it will not break at all', () => {
-  assert.equal(refuse(S(['@gc--E']), 'r'), 'canRoom', 'boxed in behind a can');
-  assert.equal(refuse(S(['@g---E'], ['--~---']), 'r'), 'water', 'and glass does not go in the canal');
+test('a pane with nowhere to fall breaks where it stands, and he stays put', () => {
+  const s = push(S(['@gc--E']), 'r');
+  assert.equal(toGrid(s)[0], '@-c--E');
+  assert.equal(toWater(s)[0][1], '*');
+});
+
+test('a pane shoved over water breaks into it, and over a grate falls through it', () => {
+  const wet = push(S(['@g---E'], ['--~---']), 'r');
+  assert.equal(toGrid(wet)[0], '-@---E');
+  assert.ok(wet.cells[0][2].water && wet.cells[0][2].ter === GLASS);
+  assert.equal(toWater(push(S(['@g---E'], ['--O---']), 'r'))[0][2], 'O');
+});
+
+test('a thing that rolls into a pane stops there, and the pane breaks onto the cell ahead', () => {
+  const s = push(S(['@o--g--E']), 'r');
+  assert.equal(toGrid(s)[0], '-@-o---E');
+  assert.equal(toWater(s)[0][5], '*');
+});
+
+test('a thing that slides on grease into a pane stops there, and the pane breaks onto the cell ahead', () => {
+  const s = push(S(['@c---g-E'], ['--%%%---']), 'r');
+  assert.equal(toGrid(s)[0], '-@--c--E');
+  assert.equal(toWater(s)[0], '--%%%-*-');
+});
+
+test('a thing that sticks in tar, falls through a grate or is caught by a field strikes nothing past it', () => {
+  for (const [name, s] of [
+    ['tyre in tar', S(['@o-g--E'], ['--T----'])],
+    ['tyre through a grate', S(['@o-g--E'], ['--O----'])],
+    ['can on grease into tar', S(['@c--g-E'], ['--%T---'])],
+    ['bicycle into tar', S(['@YY-g-E'], ['---T---'])],
+    ['tyre in a field', S(['---l----', '@o--g--E'])],
+  ]) assert.ok(toGrid(push(s, 'r')).join('').includes('g'), `${name}: the pane is whole`);
+});
+
+test('a drawer shoved open breaks a pane in its way, onto the cell ahead or where it stands', () => {
+  const ahead = push(S(['@mg--E']), 'r');
+  assert.equal(toGrid(ahead)[0], '@JJ--E');
+  assert.equal(toWater(ahead)[0][3], '*');
+  const boxed = push(S(['@mgc-E']), 'r');
+  assert.equal(toGrid(boxed)[0], '@JJc-E');
+  assert.equal(toWater(boxed)[0][2], '*');
 });
 
 // --- the multi-cell rollers -----------------------------------------------------------------
 
 test('a rug rolls broadside and shifts one cell along its length', () => {
-  assert.deepEqual(toGrid(push(S(['@UUU---E']), 'r')), ['-@UUU--E'], 'end-on: one cell');
-  const broadside = toGrid(push(S(['--------', '-@------', '-UUU----', '--------', '--------', 'E-------']), 'd'));
+  assert.deepEqual(toGrid(push(S(['@UU---E']), 'r')), ['-@UU--E'], 'end-on: one cell');
+  const broadside = toGrid(push(S(['--------', '-@------', '-UU-----', '--------', '--------', 'E-------']), 'd'));
   assert.deepEqual(broadside,
-    ['--------', '--------', '-@------', '--------', '--------', 'EUUU----'],
+    ['--------', '--------', '-@------', '--------', '--------', 'EUU-----'],
     'broadside: it travels to the far wall, like every other roller');
 });
 
@@ -90,15 +129,15 @@ test('a bicycle is the same rule at two cells, and takes its axis the same way',
 // a rug both hold piece 0 — `pieceCells` looks a piece up by id alone, so shoving one would
 // silently drag the other, and the board would be right about nothing.
 test('pieces of different kinds never share an id', () => {
-  const s = S(['-FF-UUU-YY-', '-@---------', 'E----------']);
+  const s = S(['-FF-UU--YY-', '-@---------', 'E----------']);
   const ids = s.cells[0].filter(c => c.pid !== undefined).map(c => c.pid);
   assert.equal(new Set(ids).size, 3, 'couch, rug and bicycle are three pieces');
-  assert.deepEqual(toGrid(s), ['-FF-UUU-YY-', '-@---------', 'E----------'], 'and each writes back as itself');
+  assert.deepEqual(toGrid(s), ['-FF-UU--YY-', '-@---------', 'E----------'], 'and each writes back as itself');
 });
 
 test('shoving one multi-cell piece leaves its neighbours where they are', () => {
-  const s = S(['-----------', '-FF-UUU-YY-', '-@---------', 'E----------']);
+  const s = S(['-----------', '-FF-UU--YY-', '-@---------', 'E----------']);
   const after = toGrid(push(s, 'u'));
   assert.equal(after[0], '-FF--------', 'the couch went up');
-  assert.equal(after[1], '-@--UUU-YY-', 'and the rug and the bicycle did not');
+  assert.equal(after[1], '-@--UU--YY-', 'and the rug and the bicycle did not');
 });

@@ -235,3 +235,68 @@ test('a pull over an arrow that points its way goes the whole way in one beat', 
   assert.equal(r.frames.length, 3, 'the shove, then one pull');
   assert.equal(toGrid(r.frames[2])[0], 'qc--@-');
 });
+
+// --- the field catches what travels through it -------------------------------------------------
+
+const W = (grid, water, cart) => toState({ id: 't', grid, water, cart });
+
+test('a tyre rolling across a face stops in the field and is drawn in', () => {
+  const s = push(W(['---l----', '--------', '@o-----E']), 'r');
+  assert.deepEqual(toGrid(s), ['---l----', '---o----', '-@-----E']);
+});
+
+test('a tyre rolling straight at the face rolls on into it', () => {
+  assert.equal(toGrid(push(W(['@o----pE']), 'r'))[0], '-@---opE');
+});
+
+test('a train of tyres stops where its lead is caught, and what is behind stops against it', () => {
+  assert.deepEqual(toGrid(push(W(['---l----', '@oo----E']), 'r')), ['---l----', '-@oo---E']);
+});
+
+test('a can sliding on grease stops in the field, though the grease runs on', () => {
+  const s = push(W(['---l-----', '@c------E'], ['---------', '--%%%%%--']), 'r');
+  assert.equal(toGrid(s)[1], '-@-c----E');
+});
+
+test('a magnet sliding on grease stops where its field meets metal, then draws it in', () => {
+  const s = push(W(['@l------E', '---------', '----c----'], ['--%%%%%--', '---------', '---------']), 'r');
+  assert.deepEqual(toGrid(s), ['-@--l---E', '----c----', '---------']);
+});
+
+test('a bicycle stops whole when one of its cells enters the field', () => {
+  assert.equal(toGrid(push(W(['----l--', '@YY---E']), 'r'))[1], '-@-YY-E');
+});
+
+test('in a swept line on grease, the field holds the metal; what is behind stops, what is ahead goes on', () => {
+  const s = push(W(['----l-----', '@rcj-----E'], ['----------', '--%%%%%%--']), 'r');
+  assert.equal(toGrid(s)[1], '-@-rc---jE');
+});
+
+test('a can on a skateboard stays in the field, and the board rolls on', () => {
+  const s = push(W(['----l----', '@-c-----E'], undefined, ['---------', '-PP------']), 'r');
+  assert.equal(toGrid(s)[1], '-@--c---E');
+  assert.equal(toCart(s)[1], '------PP-');
+});
+
+test('a magnet on a skateboard stays where its field meets metal, and the board rolls on', () => {
+  const s = push(W(['@-l-----E', '---------', '-----c---'], undefined, ['-PP------', '---------', '---------']), 'r');
+  assert.deepEqual(toGrid(s), ['-@---l--E', '-----c---', '---------']);
+  assert.equal(toCart(s)[0], '------PP-');
+});
+
+test('a barrow is metal, so it stops whole in the field', () => {
+  const s = push(W(['----l----', '@-------E'], ['---------', '--%%%%%--'], ['---------', '-r-------']), 'r');
+  assert.equal(toCart(s)[1], '----r----');
+});
+
+test('tar holds: a pull stops in it, metal in it draws the magnet over, and a magnet in it stays put', () => {
+  assert.equal(toGrid(W(['@q--c--E'], ['---T----']))[0], '@-qc---E');
+  assert.equal(toGrid(W(['@q--c--E'], ['----T---']))[0], '@--qc--E');
+  const stuck = W(['@q--c--E'], ['-T------']);
+  assert.equal(toGrid(stuck)[0], '@q--c--E');
+  assert.equal(held(stuck), 2);
+});
+
+test('a pull across a grate drops the metal through it', () => {
+  assert.equal(toGrid(W(['@q--c--E'], ['---O----']))[0], '@q-----E');
+});

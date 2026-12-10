@@ -37,10 +37,10 @@ test('on grease the broom carries its whole train to the end of the slick', () =
   assert.deepEqual(toGrid(push(S(['@rc----E']), 'r')), ['-@rc---E'], 'and one cell off it');
 });
 
-test('a swept pane shatters into the space in front of it', () => {
-  const broken = push(S(['@rg--E']), 'r');
-  assert.equal(toGrid(broken)[0], '-@r--E', 'the pane is gone');
-  assert.equal(toWater(broken)[0][3], '*', 'and what it left in front of it is a hazard');
+test('a swept pane at the head of the line rides whole', () => {
+  const swept = push(S(['@rg--E']), 'r');
+  assert.equal(toGrid(swept)[0], '-@rg-E');
+  assert.equal(toWater(swept), null);
 });
 
 test('a swept pane with something in front of it rides whole', () => {

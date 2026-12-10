@@ -251,6 +251,50 @@ const METAL = new Set([CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMP
                        MAG_U, MAG_D, MAG_L, MAG_R]);
 const isMetal = c => (isCart(c) ? isBarrow(cartKindOf(c)) : METAL.has(c.o));
 
+/**
+ * Whether a magnet's field stops what travels onto the cells `at` by (dx, dy). `os[i]` is the
+ * occupant code that arrives on `at[i]`, and `skip` holds the cells the traveller set off from,
+ * as "x,y".
+ */
+function fieldTakes(s, at, os, dx, dy, skip) {
+  const ray = (x, y, [ux, uy], hit) => {
+    for (let k = 1; k <= MAGNET_REACH; k++) {
+      const px = x + ux * k, py = y + uy * k;
+      if (!inGrid(s, px, py) || cell(s, px, py).wall) return false;
+      if (!skip.has(`${px},${py}`) && hit(cell(s, px, py))) return true;
+    }
+    return false;
+  };
+  const facing = ([ux, uy]) => c => isMagnet(c.o) && c.grip === undefined
+    && DIRS[magnetFace(c.o)][0] === -ux && DIRS[magnetFace(c.o)][1] === -uy;
+  return at.some(([x, y], i) => {
+    const o = os[i];
+    if (isMagnet(o)) {
+      const f = DIRS[magnetFace(o)];
+      if ((dx !== f[0] || dy !== f[1]) && ray(x, y, f, isMetal)) return true;
+    }
+    return (METAL.has(o) || isCarriedBarrow(o))
+      && Object.values(DIRS).some(u => (dx !== u[0] || dy !== u[1]) && ray(x, y, u, facing(u)));
+  });
+}
+const cellKeys = cells => new Set(cells.map(([x, y]) => `${x},${y}`));
+
+/**
+ * How far each of a column of things travels, front first, when the field stops each one at
+ * `firstCatch(i, j)` (true at the first of its offsets 1..k that a field takes) and none passes
+ * the one ahead of it.
+ */
+function stopsOf(n, k, firstCatch) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const cap = i ? out[i - 1] : k;
+    let j = 1;
+    while (j < cap && !firstCatch(i, j)) j++;
+    out.push(Math.min(j, cap));
+  }
+  return out;
+}
+
 // --- holds ---------------------------------------------------------------------------------
 // A hold is an EDGE, and it is written on the HOLDER: `grip` is the signed offset along the
 // holder's own axis to whatever it has hold of. Nothing is written on the held thing, which is
@@ -608,8 +652,8 @@ export const watchLandings = fn => { landingWatcher = fn; };
  */
 export const LANDING_SITES = [
   'burst by sweep', 'cabinet shut', 'emptied where it landed', 'fled', 'rolled', 'rolled body',
-  'set down', 'shed behind a bin', 'shoved by a drawer', 'slid', 'swept', 'tipped', 'tipped out',
-  'torn open', 'train', 'travelled',
+  'pulled', 'set down', 'shed behind a bin', 'shoved by a drawer', 'slid', 'swept', 'tipped',
+  'tipped out', 'torn open', 'train', 'travelled',
 ];
 const KNOWN_SITE = new Set(LANDING_SITES);
 
@@ -625,11 +669,12 @@ const takenBy = (c, o, site) => {
 
 /** A thing that travels and is then taken keeps both facts: `m` says it travelled, and this says
  *  it did not survive. It is named where the stage is HOLDING it, which is where it set off. */
+// The same participant as the entry that carried it, so it answers to the same handle.
+const goneAs = (m, taken) => ({ handle: m.handle, cells: m.cells, o: m.o, ref: m.ref, ...taken });
+
 const tookIt = (step, c, m) => {
   const taken = takenBy(c, m.o, 'travelled');
-  // The same participant as the entry that carried it, so it answers to the same handle.
-  if (step && taken)
-    step.gone.push({ handle: m.handle, cells: m.cells, o: m.o, ref: m.ref, ...taken });
+  if (step && taken) step.gone.push(goneAs(m, taken));
   return taken;
 };
 
@@ -716,20 +761,22 @@ const cartCanEnter = (s, x, y, dx, dy, swallows = true) => {
  */
 function handOff(next, from, dx, dy, step) {
   const moved = [], bodies = [], gone = [];
-  let p = from, caught = false;
+  let p = from, halted = false;
   for (; inGrid(next, ...p) && rollsHere(next, ...p, dx, dy);) {
     const c = cell(next, ...p);
     if (isCart(c)) {
       const cid = c.cart, own = cartCells(next, cid);
       const ownKey = new Set(own.map(([x, y]) => `${x},${y}`));
       const shut = (x, y) => !ownKey.has(`${x},${y}`) && !cartCanEnter(next, x, y, dx, dy, false);
+      const kind = cartKindOf(c);
       let j = 0;
       while (!own.some(([x, y]) => shut(x + (j + 1) * dx, y + (j + 1) * dy))) {
         j++;
-        if (own.some(([x, y]) => isTar(cell(next, x + j * dx, y + j * dy)))) break;
+        if (own.some(([x, y]) => isTar(cell(next, x + j * dx, y + j * dy)))) { halted = true; break; }
+        if (isBarrow(kind) && fieldTakes(next, own.map(([x, y]) => [x + j * dx, y + j * dy]),
+                                         own.map(() => carriedAs(kind)), dx, dy, ownKey)) { halted = true; break; }
       }
       if (j === 0) {
-        const kind = cartKindOf(c);
         const back = [p[0] - dx, p[1] - dy];
         const it = inGrid(next, ...back) ? cell(next, ...back) : null;
         if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)
@@ -738,7 +785,7 @@ function handOff(next, from, dx, dy, step) {
           setChain(it, []);
           setChain(c, took);
           moved.push(moves({ o: took[0], from: back, to: [...p], parent: cid }));
-          caught = true;
+          halted = true;
         } else {
           bodies.push(moves({ cells: own, lane: CART_LANE, ref: cid, dx: 0, dy: 0,
                               effect: 'rattles', blow: [dx, dy] }));
@@ -748,6 +795,7 @@ function handOff(next, from, dx, dy, step) {
       letGo(next, own);
       moveBody(next, own, j * dx, j * dy);
       bodies.push(moves({ cells: own, lane: CART_LANE, ref: cid, dx: j * dx, dy: j * dy }));
+      if (halted) break;
       const head = own.reduce((a, b) => (a[0] * dx + a[1] * dy >= b[0] * dx + b[1] * dy ? a : b));
       p = [head[0] + (j + 1) * dx, head[1] + (j + 1) * dy];
       continue;
@@ -755,15 +803,19 @@ function handOff(next, from, dx, dy, step) {
     const multi = isMultiCell(c.o), pid = c.pid, code = c.o;
     const own = multi ? pieceCells(next, c.pid) : [[...p]];
     const blockedAt = j => blockedCells(next, own, j * dx, j * dy, dx, dy, false).length > 0;
-    let j = 0;
+    const left = cellKeys(own), os = own.map(q => cell(next, ...q).o);
+    let j = 0, caught = false, tarred = false;
     while (!blockedAt(j + 1)) {
       j++;
-      if (own.some(([x, y]) => isTar(cell(next, x + j * dx, y + j * dy))
-                            || isGrate(cell(next, x + j * dx, y + j * dy)))) break;
+      const there = own.map(([x, y]) => [x + j * dx, y + j * dy]);
+      tarred = there.some(q => isTar(cell(next, ...q)));
+      caught = fieldTakes(next, there, os, dx, dy, left);
+      if (tarred || caught || there.some(q => isGrate(cell(next, ...q)))) break;
     }
     if (j === 0) break;
     letGo(next, own);
     const { was, landed, takes, swallowed } = rollBy(next, own, j * dx, j * dy, 'rolled');
+    halted = swallowed || tarred || caught;
     if (multi) {
       bodies.push(moves({ cells: own, lane: BODY_LANE, o: code, ref: pid,
                           dx: j * dx, dy: j * dy }));
@@ -773,10 +825,11 @@ function handOff(next, from, dx, dy, step) {
       moved.push(moves({ o: was[i].o, from: [x, y], to: landed[i] }));
       if (takes[i]) gone.push(leaves({ o: was[i].o, cells: [[x, y]], ...takes[i] }));
     });
+    if (halted) break;
     const lead = own.reduce((a, b) => (a[0] * dx + a[1] * dy >= b[0] * dx + b[1] * dy ? a : b));
     p = [lead[0] + (j + 1) * dx, lead[1] + (j + 1) * dy];
   }
-  if (!caught) strikeBack(next, p, dx, dy, step);
+  if (!halted) strikeBack(next, p, dx, dy, step);
   return { moved, bodies, gone };
 }
 
@@ -884,7 +937,9 @@ const letGo = (next, own) => {
 /** Its caller has already established that the body fits. */
 function slideBody(next, at, dx, dy, step) {
   const own = bodyCells(next, at);
-  nameMove(step, moveBody(next, own, dx, dy), own, dx, dy);
+  const { was, takes, swallowed } = rollBy(next, own, dx, dy, 'pulled');
+  nameMove(step, was, own, dx, dy);
+  if (swallowed && step) step.gone.push(goneAs(step.moved.at(-1), takes[0]));
 }
 
 const drawIn = (next, at, dx, dy, max) => {
@@ -894,6 +949,7 @@ const drawIn = (next, at, dx, dy, max) => {
     const [tx, ty] = [dx * (k + 1), dy * (k + 1)];
     if (blockedCells(next, own, tx, ty, dx, dy, true).length) break;
     k++;
+    if (own.some(([x, y]) => isTar(cell(next, x + tx, y + ty)) || isGrate(cell(next, x + tx, y + ty)))) break;
   }
   return k;
 };
@@ -911,7 +967,8 @@ const anchored = (s, at, holder) =>
  */
 function closeGap(next, m, at, max, step, mayWalk) {
   const f = DIRS[magnetFace(cell(next, ...m).o)];
-  if (!anchored(next, at, m)) {
+  if (stuckInTar(next, ...m)) return [m, 0];
+  if (!anchored(next, at, m) && !stuckInTar(next, ...at)) {
     const drew = drawIn(next, at, -f[0], -f[1], max);
     if (drew) slideBody(next, at, -f[0] * drew, -f[1] * drew, step);
     return [m, drew];
@@ -1086,13 +1143,16 @@ function openInPlace(next, at, step, clears) {
     if (!clears) return draw;
     const past = [draw[0] + f[0], draw[1] + f[1]];
     const inWay = inGrid(next, ...draw) ? cell(next, ...draw) : null;
-    if (!inWay || inWay.o === NONE || isHalfOfABody(next, ...draw)
-        || !travelsInto(next, ...past, f[0], f[1])) return draw;
-    const shoved = inWay.o;
-    cell(next, ...draw).o = NONE;
-    const { taken } = drop(next, past, [shoved], 'shoved by a drawer');
-    step.moved.push(moves({ o: shoved, from: draw, to: past }));
-    if (taken[0]) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken[0] }));
+    if (inWay?.o === PANE) breakPane(next, draw, f[0], f[1], step);
+    else {
+      if (!inWay || inWay.o === NONE || isHalfOfABody(next, ...draw)
+          || !travelsInto(next, ...past, f[0], f[1])) return draw;
+      const shoved = inWay.o;
+      cell(next, ...draw).o = NONE;
+      const { taken } = drop(next, past, [shoved], 'shoved by a drawer');
+      step.moved.push(moves({ o: shoved, from: draw, to: past }));
+      if (taken[0]) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken[0] }));
+    }
   }
   // `freePid` gives the new id. A count would weld the new piece to an old one.
   const open = CAB_OPENS[o], pid = freePid(next);
@@ -1138,6 +1198,7 @@ function strikeBack(next, at, dx, dy, step) {
     return;
   }
   const o = c.o;
+  if (o === PANE) { breakPane(next, at, dx, dy, step ?? mkStep()); return; }
   if (!isCabinetClosed(o)) return;
   const f = DIRS[cabinetFace(o)];
   if (dx !== f[0] || dy !== f[1]) return;
@@ -1172,7 +1233,8 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
 
   const first = aheadAt(0);
   const blame = first.filter(([x, y]) => !cartCanEnter(s, x, y, dx, dy, swallows));
-  if (blame.length) {
+  const tarred = n => files.some(f => isTar(cell(s, ...at(f[0], n))));
+  if (blame.length && !tarred(0)) {
     const knocked = cloneState(s);
     const step = mkStep();
     for (const at of blame) strikeBack(knocked, at, dx, dy, step);
@@ -1219,6 +1281,8 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
   }));
 
   let n = 0, lastRoll = -1, stoppedAt = null, shed = false;
+  // `held[i]` is the front slot of file i whose chain a field holds, with every slot behind it.
+  const held = files.map(() => undefined);
   for (;;) {
     const ahead = aheadAt(n);
     const canShed = i => {
@@ -1227,14 +1291,14 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
       return tipFits(next, out.ch[0], at(files[i][load.length - 1], n), -dx, -dy);
     };
     const mouth = swallows && (!barrow || n === 0);
-    const clear = ahead.every(([x, y]) => cartCanEnter(next, x, y, dx, dy, mouth))
-      && !files.some(f => isTar(cell(next, ...at(f[0], n))));
+    const stuck = files.some(f => isTar(cell(next, ...at(f[0], n))));
+    const clear = ahead.every(([x, y]) => cartCanEnter(next, x, y, dx, dy, mouth)) && !stuck;
     const incoming = clear ? ahead.map(([x, y]) => cargoAt(next, x, y)) : ahead.map(() => []);
     // Which of them were CARTS before they were cargo. The board holds a cart there, so the
     // entry that takes one aboard has to name the cart lane rather than an occupant lane that
     // nothing answers to yet.
     const wasCart = ahead.map(([x, y]) => (clear && isScoopable(next, x, y) ? cell(next, x, y).cart : undefined));
-    const rolling = clear && files.every((f, i) => !incoming[i].length || canShed(i));
+    const rolling = clear && files.every((f, i) => !(incoming[i].length || held[i] !== undefined) || canShed(i));
     const taken = rolling ? incoming : ahead.map(() => []);
     const end = rolling ? n + 1 : n;              // where the cart stands once this step is over
     const step = trace ? mkStep(rolling
@@ -1244,19 +1308,21 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
     const spill = [];
 
     files.forEach((f, i) => {
-      if (rolling && !taken[i].length) return;
+      if (rolling && !taken[i].length && held[i] === undefined) return;
       if (!rolling && isBarrow(kind)) return;
       const load = loads[i], depth = load.length, out = load[depth - 1];
       const behind = at(f[depth - 1], end - 1);
       if (!rolling && out.ch.length
           && (!isOccupiable(next, ...behind) || !tipFits(next, out.ch[0], behind, -dx, -dy))) return;
 
-      for (let j = depth - 1; j > 0; j--) {
+      const from = rolling && !taken[i].length ? held[i] : 0;
+      for (let j = depth - 1; j > from; j--) {
         const it = load[j] = load[j - 1];
         if (step) it.ch.forEach((o, k) => step.moved.push(
           moves({ o, from: at(f[j - 1], n), to: at(f[j], end), parent: cid, at: k })));
       }
-      load[0] = { ch: taken[i] };
+      load[from] = { ch: taken[i] };
+      if (held[i] !== undefined) held[i] = held[i] + 1 < depth ? held[i] + 1 : undefined;
       if (step && taken[i].length) {
         step.moved.push(wasCart[i] !== undefined
           ? moves({ cells: [ahead[i]], lane: CART_LANE, ref: wasCart[i],
@@ -1295,7 +1361,15 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
       frames.push(cloneState(next)); steps.push(step);
       if (rolling) lastRoll = steps.length - 1;
     }
-    if (!rolling) { stoppedAt = ahead; break; }
+    if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
+    const aboard = cartCells(next, cid), under = cellKeys(aboard);
+    if (barrow && fieldTakes(next, aboard, aboard.map(() => carriedAs(kind)), dx, dy, under)) break;
+    files.forEach((f, i) => {
+      for (let j = 0; j < (held[i] ?? f.length); j++) {
+        const ch = loads[i][j].ch;
+        if (ch.length && fieldTakes(next, [at(f[j], n)], [ch[0]], dx, dy, under)) { held[i] = j; return; }
+      }
+    });
     const slick = files.some(f => isGrease(cell(next, ...at(f[0], n))));
     if (!slick && (oneCell || (barrow && taken.some(ch => ch.length)))) break;
   }
@@ -1304,7 +1378,8 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
   const blow = mkStep();
   for (const at of stoppedAt ?? []) strikeBack(next, at, dx, dy, blow);
   if (n === 0 && !shed && !blow.spawned.length)
-    return { ok: false, reason: reasonFor(s, stoppedAt, 'canRoom'), blame: stoppedAt };
+    return stoppedAt ? { ok: false, reason: reasonFor(s, stoppedAt, 'canRoom'), blame: stoppedAt }
+      : { ok: false, reason: 'tar', blame: files.map(f => f[0]) };
   if (trace && (blow.moved.length || blow.spawned.length)) {
     frames.push(cloneState(next)); steps.push(blow);
   }
@@ -1486,20 +1561,24 @@ function pushBag({ s, dx, dy, tx, ty, o, done }) {
   return done(next, TEAR, step);
 }
 
+/** Breaks the pane at `at`, shoved along (dx, dy), on `next`, and writes it to `step`. Returns the cell its glass lies on. */
+function breakPane(next, at, dx, dy, step) {
+  const ahead = [at[0] + dx, at[1] + dy];
+  const lands = travelsInto(next, ...ahead, dx, dy) ? ahead : at;
+  cell(next, ...at).o = NONE;
+  if (!isGrate(cell(next, ...lands))) cell(next, ...lands).ter = GLASS;
+  step.gone.push(leaves({ o: PANE, cells: [at] }));
+  step.spawned.push(arrives({ o: NONE, cells: [lands], from: at, blow: [dx, dy] }));
+  return lands;
+}
+
 function pushPane({ s, dx, dy, tx, ty, o, done }) {
   if (o !== PANE) return null;
-  const c1 = [tx + dx, ty + dy];
-  if (!isOccupiable(s, ...c1) || !mayEnter(s, ...c1, dx, dy) || cell(s, ...c1).water)
-    return { ok: false, reason: reasonFor(s, [c1], 'canRoom'), blame: [c1] };
   const next = cloneState(s);
-  cell(next, tx, ty).o = NONE;
-  const target1 = cell(next, ...c1);
-  if (!isGrate(target1)) target1.ter = GLASS;
-  next.rac = { x: tx, y: ty };
-  return done(next, PUSH, mkStep({
-    gone: [leaves({ o: PANE, cells: [[tx, ty]] })],
-    spawned: [arrives({ o: NONE, cells: [c1], from: [tx, ty] })],
-  }));
+  const step = mkStep();
+  breakPane(next, [tx, ty], dx, dy, step);
+  next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
+  return done(next, PUSH, step);
 }
 
 function pushHeld({ s, dir, dx, dy, tx, ty, o, opts, done }) {
@@ -1533,16 +1612,16 @@ function pushBody({ s, dx, dy, tx, ty, target, o, done }) {
   let k = 1;
   const rolls = rollsBody(o, own, dx);
   const travels = () => rolls || isGrease(cell(s, lead[0] + k * dx, lead[1] + k * dy));
-  while (travels() && !clearAt(k + 1).length) {
-    k++;
-    const front = own.map(([x, y]) => cell(s, x + k * dx, y + k * dy));
-    if (front.some(c => isTar(c) || isGrate(c))) break;
-  }
+  const at = j => own.map(([x, y]) => [x + j * dx, y + j * dy]);
+  const caught = j => fieldTakes(s, at(j), own.map(() => o), dx, dy, cellKeys(own));
+  const tarred = j => at(j).some(q => isTar(cell(s, ...q)));
+  while (travels() && !clearAt(k + 1).length && !tarred(k) && !at(k).some(q => isGrate(cell(s, ...q))) && !caught(k)) k++;
 
   const next = cloneState(s);
   const step = mkStep();
   const { takes: bodyTakes, swallowed } = rollBy(next, own, k * dx, k * dy, 'rolled body');
-  const passed = ROLL_AXIS.has(o)
+  const halted = swallowed || tarred(k) || caught(k);
+  const passed = ROLL_AXIS.has(o) && !halted
     ? handOff(next, [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], dx, dy, step)
     : { moved: [], bodies: [], gone: [] };
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
@@ -1564,11 +1643,11 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
     train.push(p);
   const lead = train[train.length - 1];
 
-  let k = 0;
+  let k = 0, stuck = false;
   while (travelsInto(s, lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy, dx, dy)) {
     k++;
     const c = cell(s, lead[0] + k * dx, lead[1] + k * dy);
-    if (isTar(c) || isGrate(c)) break;
+    if ((stuck = isTar(c) || isGrate(c))) break;
   }
   if (k === 0) {
     const ahead = [lead[0] + dx, lead[1] + dy];
@@ -1582,20 +1661,26 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
     return { ok: false, reason: reasonFor(s, stop, 'canRoom'), blame: stop };
   }
 
+  const left = cellKeys(train), front = [...train].reverse();
+  const caughtAt = (i, j) => fieldTakes(s, [[front[i][0] + j * dx, front[i][1] + j * dy]], [cell(s, ...front[i]).o],
+                                        dx, dy, left);
+  const off = stopsOf(train.length, k, caughtAt).reverse();
+  const free = !stuck && off.at(-1) === k && !caughtAt(0, k);
+  const to = ([x, y], i) => [x + off[i] * dx, y + off[i] * dy];
+
   const rear = train[0];
-  const backOf = ([x, y]) => [x + (k - 1) * dx, y + (k - 1) * dy];
   const rearIsWheelie = cell(s, ...rear).o === WHEELIE;
-  const back = rearIsWheelie ? backOf(rear) : null;
+  const back = rearIsWheelie ? [rear[0] + (off[0] - 1) * dx, rear[1] + (off[0] - 1) * dy] : null;
 
   const rolled = cloneState(s);
   const was = lift(rolled, train);
   const swallowed = [];
-  const costs = train.map(([x, y], i) => {
-    const cost = takenBy(cell(rolled, x + k * dx, y + k * dy), was[i].o, 'train');
-    if (cost) swallowed.push([[x, y], was[i].o, cost]);
+  const costs = train.map((p, i) => {
+    const cost = takenBy(cell(rolled, ...to(p, i)), was[i].o, 'train');
+    if (cost) swallowed.push([p, was[i].o, cost]);
     return cost;
   });
-  put(rolled, train, was, k * dx, k * dy, costs);
+  train.forEach((p, i) => put(rolled, [p], [was[i]], off[i] * dx, off[i] * dy, [costs[i]]));
   if (back && !swallowed.length && !isOccupiable(rolled, back[0], back[1]))
     return { ok: false, reason: reasonFor(s, [back], 'canRoom'), blame: [back] };
 
@@ -1603,26 +1688,26 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
   const shedAt = back && !swallowed.length ? back : null;
   let shedTaken = null;
   if (shedAt) {
-    cell(next, rear[0] + k * dx, rear[1] + k * dy).o = WHEELIE_EMPTY;
+    cell(next, ...to(rear, 0)).o = WHEELIE_EMPTY;
     shedTaken = drop(next, shedAt, [BAG], 'shed behind a bin').taken[0];
   }
 
   const strike = mkStep();
-  const passedTo = handOff(next, [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], dx, dy, strike);
+  const passedTo = free ? handOff(next, [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], dx, dy, strike)
+    : { moved: [], bodies: [], gone: [] };
 
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
   if (!opts.trace) return { ok: true, kind: PUSH, next };
 
   const frames = [cloneState(s), rolled];
   const steps = [mkStep({
-    moved: train.map(([x, y]) =>
-      moves({ o: cell(s, x, y).o, from: [x, y], to: [x + k * dx, y + k * dy] })),
+    moved: train.map((p, i) => moves({ o: cell(s, ...p).o, from: p, to: to(p, i) })),
     gone: swallowed.map(([[x, y], o, cost]) => leaves({ o, cells: [[x, y]], ...cost })),
     impact: true,
   })];
   if (shedAt || passedTo.moved.length || passedTo.bodies.length || strike.moved.length
       || strike.spawned.length || strike.gone.length || passedTo.gone.length) {
-    const rearTo = [rear[0] + k * dx, rear[1] + k * dy];
+    const rearTo = to(rear, 0);
     frames.push(next);
     steps.push(mkStep({
       spawned: strike.spawned,
@@ -1659,6 +1744,8 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
     line.push(p);
   const head = line[line.length - 1];
   const beyond = [head[0] + dx, head[1] + dy];
+  if (line.some(([x, y]) => stuckInTar(s, x, y)))
+    return { ok: false, reason: 'tar', blame: line.filter(([x, y]) => isTar(cell(s, x, y))) };
   if (!travelsInto(s, ...beyond, dx, dy)) {
     const knocked = cloneState(s);
     const step = mkStep();
@@ -1667,8 +1754,6 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
       return { ok: false, reason: reasonFor(s, [beyond], 'canRoom'), blame: [beyond] };
     return done(knocked, PUSH, step);
   }
-  if (line.some(([x, y]) => stuckInTar(s, x, y)))
-    return { ok: false, reason: 'tar', blame: line.filter(([x, y]) => isTar(cell(s, x, y))) };
 
   let k = 1;
   while (isGrease(cell(s, tx + k * dx, ty + k * dy))
@@ -1678,11 +1763,14 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
     if (isTar(c) || isGrate(c)) break;
   }
 
+  const left = cellKeys(line), front = [...line].reverse();
+  const off = stopsOf(line.length, k, (i, j) => fieldTakes(s, [[front[i][0] + j * dx, front[i][1] + j * dy]],
+                                                          [cell(s, ...front[i]).o], dx, dy, left)).reverse();
   for (let i = 0; i < line.length; i++) {
     const [x, y] = line[i];
     if (cell(s, x, y).o !== BAG || i === line.length - 1) continue;
-    const to = cell(s, x + k * dx, y + k * dy);
-    if (isGlass(to)) return { ok: false, reason: 'glass', blame: [[x + k * dx, y + k * dy]] };
+    const to = cell(s, x + off[i] * dx, y + off[i] * dy);
+    if (isGlass(to)) return { ok: false, reason: 'glass', blame: [[x + off[i] * dx, y + off[i] * dy]] };
   }
 
   const next = cloneState(s);
@@ -1691,19 +1779,13 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
   const was = lift(next, line);
   for (let i = line.length - 1; i >= 0; i--) {
     const [x, y] = line[i];
-    const from = [x, y], to = [x + k * dx, y + k * dy];
+    const from = [x, y], to = [x + off[i] * dx, y + off[i] * dy];
     const what = was[i].o;
     const cost = takenBy(cell(next, ...to), what, 'swept');
     if (cost) {
       drop(next, to, [what], 'swept');
       step.moved.push(moves({ o: what, from, to }));
       step.gone.push(leaves({ o: what, cells: [from], ...cost }));
-      continue;
-    }
-    if (what === PANE && isOccupiable(s, x + dx, y + dy) && !cell(s, ...to).water && !isTar(cell(s, ...to))) {
-      step.moved.push(moves({ o: PANE, from, to }));
-      step.gone.push(leaves({ o: PANE, cells: [from] }));
-      cell(next, ...to).ter = GLASS;
       continue;
     }
     if (what === BAG && isGlass(cell(next, ...to))) {
@@ -1724,7 +1806,7 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
     step.moved.push(m);
     if (x === head[0] && y === head[1]) headMoved = m;
   }
-  const headTo = [head[0] + k * dx, head[1] + k * dy];
+  const headTo = [head[0] + off.at(-1) * dx, head[1] + off.at(-1) * dy];
   const headWas = cell(s, ...head).o;
   if (sheds(headWas) && cell(next, ...headTo).o === headWas
       && tipFits(next, headWas, headTo, dx, dy)) {
@@ -1746,13 +1828,13 @@ function pushSlide({ s, dx, dy, tx, ty, o, done }) {
   const blame = [];
   if (!canRest(s, c1[0], c1[1]) || !mayEnter(s, c1[0], c1[1], dx, dy)) blame.push(c1);
 
-  let at = c1;
+  let at = c1, halted = false;
   const setOff = at;
   if (into === null && !blame.length && !SLIDES[o].soaks) {
-    while (isGrease(cell(s, ...at)) && travelsInto(s, at[0] + dx, at[1] + dy, dx, dy)) {
+    const halts = q => isTar(cell(s, ...q)) || fieldTakes(s, [q], [o], dx, dy, cellKeys([[tx, ty]]));
+    while (isGrease(cell(s, ...at)) && travelsInto(s, at[0] + dx, at[1] + dy, dx, dy) && !halts(at) && !isGrate(cell(s, ...at)))
       at = [at[0] + dx, at[1] + dy];
-      if (isTar(cell(s, ...at)) || isGrate(cell(s, ...at))) break;
-    }
+    halted = halts(at);
   }
   const carried = at !== setOff;
   const cost = into === null && !blame.length ? takenBy(cell(s, ...at), o, 'slid') : null;
@@ -1788,7 +1870,7 @@ function pushSlide({ s, dx, dy, tx, ty, o, done }) {
   else if (SLIDES[o].covers && cover(cell(next, ...at)))
     step.gone.push(leaves({ o, cells: [[tx, ty]], effect: 'covers' }));
   else drop(next, at, [lands]);
-  if (carried && !swallowed && !shove) handOff(next, [at[0] + dx, at[1] + dy], dx, dy, step);
+  if (carried && !swallowed && !shove && !halted) handOff(next, [at[0] + dx, at[1] + dy], dx, dy, step);
 
   const grip = cell(next, tx, ty).grip;
   cell(next, tx, ty).o = NONE;

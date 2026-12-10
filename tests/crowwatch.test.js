@@ -70,7 +70,7 @@ test('one refusal reason, water, is three different noes', () => {
     assert.equal(r.reason, reason, grid[1]);
     return refusal(s, { reason: r.reason, cells: r.blame, dir: 'r' });
   };
-  assert.equal(no(['######', '#@g--#', '#E####'], ['------', '---~--', '------'], 'water'), 'pour');
+  assert.equal(refusal(board(['######', '#@---#', '#E####'], ['------', '---~--', '------']), { reason: 'water', cells: [[3, 1]], dir: 'r' }), 'pour');
   assert.equal(no(['######', '#@c--#', '#E####'], ['------', '--~---', '------'], 'water'), 'afloat');
   assert.equal(no(['######', '#@---#', '#E####'], ['------', '--~---', '------'], 'water'), 'water');
   assert.equal(no(['######', '#@#--#', '#E####'], undefined, 'wall'), 'wall');
