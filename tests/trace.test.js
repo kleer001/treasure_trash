@@ -247,7 +247,7 @@ test('nothing is traced unless it is asked for', () => {
 });
 
 test('a rug that sets a bicycle going reports the bicycle as a BODY', () => {
-  const r = audit('rug', ['-@--------', '-UUU------', '----------', '-Y--------', '-Y--------',
+  const r = audit('rug', ['-@--------', '-UU-------', '----------', '-Y--------', '-Y--------',
                           '----------', '----------', 'E---------'], 'd');
   const [step] = r.steps;
   assert.deepEqual(step.moved, [

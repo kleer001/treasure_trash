@@ -35,7 +35,7 @@ test('a body skates on its leading cell, not its whole footprint', () => {
 });
 
 test('a long body needs no lane longer than itself', () => {
-  assert.deepEqual(toGrid(push(S(['@UUU---E'], ['----%---']), 'r')), ['-@-UUU-E'],
+  assert.deepEqual(toGrid(push(S(['@UU----E'], ['---%----']), 'r')), ['-@-UU--E'],
     'one greased cell ahead of the rug carries it');
 });
 

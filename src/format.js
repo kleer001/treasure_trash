@@ -98,10 +98,11 @@ const cabinetShape = axis => (n, cells) => {
   const along = axis === 'v' ? b[0] === a[0] && b[1] === a[1] + 1 : b[1] === a[1] && b[0] === a[0] + 1;
   return along ? null : 'lies across its own facing; its drawer is the cell the facing points at';
 };
+const exactlyTwo = what => n => (n !== 2 ? `covers ${n} cell${n === 1 ? '' : 's'}; a ${what} is exactly two` : null);
 export const MULTI_POOLS = [
   { pool: FURN_POOL, o: FURNITURE, what: 'furniture', bad: n => (n < 2 ? 'is a single cell; use a can, or give it a second cell' : null) },
-  { pool: BIKE_POOL, o: BICYCLE, what: 'bicycle', bad: n => (n !== 2 ? `covers ${n} cell${n === 1 ? '' : 's'}; a bicycle is exactly two` : null) },
-  { pool: RUG_POOL, o: RUG, what: 'rug', bad: n => (n < 2 ? 'is a single cell; a rug is at least two' : null) },
+  { pool: BIKE_POOL, o: BICYCLE, what: 'bicycle', bad: exactlyTwo('bicycle') },
+  { pool: RUG_POOL, o: RUG, what: 'rug', bad: exactlyTwo('rug') },
   { pool: CAB_POOLS[CABO_U], o: CABO_U, what: 'open cabinet', bad: cabinetShape('v') },
   { pool: CAB_POOLS[CABO_D], o: CABO_D, what: 'open cabinet', bad: cabinetShape('v') },
   { pool: CAB_POOLS[CABO_L], o: CABO_L, what: 'open cabinet', bad: cabinetShape('h') },
