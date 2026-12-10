@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Out of spec</title>
+<style>
+body { background: #fafaf7; color: #1a1a1a; font: 16px/1.5 Georgia, serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.6rem; }
+.how { background: #f0efe9; border: 1px solid #d8d6cf; padding: 0.4rem 1rem; margin-bottom: 1.5rem; }
+.how h2 { font-size: 1.05rem; }
+pre { background: #ffffff; border: 1px solid #d8d6cf; padding: 0.5rem; overflow-x: auto; font-size: 0.8rem; }
+code { font-size: 0.9em; }
+article { border-top: 1px solid #d8d6cf; padding: 0.6rem 0; }
+article h2 { font-size: 1.1rem; margin: 0.2rem 0; }
+.meta { color: #6b6a66; font-size: 0.85rem; margin: 0; }
+</style>
+<h1>Out of spec</h1>
+<section class="how">
+<h2>Find out-of-spec work in the chat history of this repo</h2>
+<p>Out-of-spec work is an idea, a target, a case or a feature that Claude named first and the user did not ask for.</p>
+<ol>
+<li>Run each command from the repo root. The chat history of the repo is in <code>~/.claude/projects/&lt;slug&gt;/*.jsonl</code>. The slug is the absolute path of the repo, with each character that is not a letter or a digit changed to <code>-</code>.</li>
+<li>Find what Claude said about a subject, with dates (put a regex in place of <code>SUBJECT</code>):
+<pre>D=~/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')
+jq -r --arg re 'SUBJECT' 'select(.type=="assistant") | .timestamp[:16] as $t
+  | .message.content[]? | select(.type=="text") | .text | split("\n")[]
+  | select(test($re;"i")) | "\($t) | \(.)"' "$D"/*.jsonl | sort</pre></li>
+<li>Find what the user said about the same subject:
+<pre>python3 ~/.claude/skills/fuck/scripts/said.py 'SUBJECT'</pre></li>
+<li>The subject is out of spec when Claude named it first and no message of the user asks for it in the user's own words.</li>
+<li>Add each out-of-spec subject below, in the form that <code>~/.claude/CLAUDE.md</code> (Out-of-Spec Page) gives.</li>
+</ol>
+</section>
+<article>
+<h2>A loaded skateboard set rolling by a hand-off keeps its metal cargo through a field</h2>
+<p class="meta">2026-12-10 · magnet field catch, src/rules.js handOff</p>
+<p>When the raccoon shoves a loaded skateboard past a magnet, the field holds the metal cargo and the board rolls on. When a rolling thing strikes a loaded skateboard instead, the cart branch of handOff moves the board and its cargo as one, so metal cargo rides through the field. A barrow in the same branch does stop in the field.</p>
+</article>
+<article>
+<h2>A roller stopped by tar or a grate still strikes the cell beyond it</h2>
+<p class="meta">2026-12-10 · pane rule work, src/rules.js pushRollers and handOff</p>
+<p>A tyre that rolls into tar and stops, or falls through a grate, still hands a blow to the cell just past that one. A pane there breaks and a cabinet there can open. The blow was there before the pane rule; the pane makes it visible.</p>
+</article>
