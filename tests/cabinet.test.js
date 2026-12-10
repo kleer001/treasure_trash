@@ -6,7 +6,7 @@ import { explain, isMultiCell, CABC_R, CABO_R, cell, isCart } from '../src/rules
 import { BODY_LANE } from '../src/handles.js';
 
 const bodies = born => born.filter(e => e.lane === BODY_LANE);
-import { toState, toGrid } from '../src/format.js';
+import { toState, toGrid, toCart } from '../src/format.js';
 
 const S = (grid, water, cart) => toState({ id: 't', grid, water, cart });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
@@ -122,10 +122,16 @@ test('a cart pushed onto a shut cabinet takes it aboard', () => {
 });
 
 test('a cart that rolls up against its back knocks it open and stops there', () => {
-  const s = S(['-@o-----m-E', '-----------'], null, ['----PP-----', '-----------']);
+  const s = S(['-@o-----m-E', '-----------'], null, ['----r------', '-----------']);
   const r = explain(s, 'r');
   assert.ok(r.ok, `refused: ${r.reason}`);
   assert.equal(toGrid(r.next)[0].slice(8), 'JJE', 'struck by a knocked cart, it opened');
+});
+
+test('a skateboard set rolling into its back takes it aboard, as a shoved one does', () => {
+  const r = explain(S(['-@o-----m-E', '-----------'], null, ['----PP-----', '-----------']), 'r');
+  assert.equal(toGrid(r.next)[0], '--@o----m-E');
+  assert.equal(toCart(r.next)[0], '--------PP-');
 });
 
 test('shut it goes down a grate; open it spans one', () => {

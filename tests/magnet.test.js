@@ -284,6 +284,12 @@ test('a magnet on a skateboard stays where its field meets metal, and the board 
   assert.equal(toCart(s)[0], '------PP-');
 });
 
+test('a can on a skateboard that a tyre sets rolling stays in the field, and the board rolls on', () => {
+  const s = push(W(['-----l-----', '@o--c-----E'], undefined, ['-----------', '---PP------']), 'r');
+  assert.equal(toGrid(s)[1], '-@o--c----E');
+  assert.equal(toCart(s)[1], '--------PP-');
+});
+
 test('a barrow is metal, so it stops whole in the field', () => {
   const s = push(W(['----l----', '@-------E'], ['---------', '--%%%%%--'], ['---------', '-r-------']), 'r');
   assert.equal(toCart(s)[1], '----r----');

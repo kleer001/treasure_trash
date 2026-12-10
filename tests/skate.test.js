@@ -272,6 +272,14 @@ test('a fan still cannot throw trash into a skateboard', () => {
 
 // --- the wheels decide the distance, not the load -------------------------------------------
 
+test('a skateboard set rolling by a tyre takes up a can in its way, as a shoved one does', () => {
+  const s = toState({ id: 't', grid: ['@o-----c--E'], cart: ['---PP------'] });
+  const r = explain(s, 'r');
+  assert.ok(r.ok);
+  assert.equal(toGrid(r.next)[0], '-@o-----c-E');
+  assert.equal(toCart(r.next)[0], '--------PP-');
+});
+
 test('an empty skateboard shoved across its deck goes one cell, not to the wall', () => {
   const next = act(['E----', '@----', '-----'], ['-P---', '-P---', '-----'], 'r');
   assert.deepEqual(toCart(next), ['--P--', '--P--', '-----']);

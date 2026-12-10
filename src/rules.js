@@ -762,44 +762,26 @@ const cartCanEnter = (s, x, y, dx, dy, swallows = true) => {
  */
 function handOff(next, from, dx, dy, step) {
   const moved = [], bodies = [], gone = [];
-  let p = from, halted = false;
+  let p = from, halted = false, kick = null;
   for (; inGrid(next, ...p) && rollsHere(next, ...p, dx, dy);) {
     const c = cell(next, ...p);
     if (isCart(c)) {
-      const cid = c.cart, own = cartCells(next, cid);
-      const ownKey = new Set(own.map(([x, y]) => `${x},${y}`));
-      const shut = (x, y) => !ownKey.has(`${x},${y}`) && !cartCanEnter(next, x, y, dx, dy, false);
-      const kind = cartKindOf(c);
-      let j = 0;
-      while (!own.some(([x, y]) => shut(x + (j + 1) * dx, y + (j + 1) * dy))) {
-        j++;
-        if (own.some(([x, y]) => isTar(cell(next, x + j * dx, y + j * dy)))) { halted = true; break; }
-        if (isBarrow(kind) && fieldTakes(next, own.map(([x, y]) => [x + j * dx, y + j * dy]),
-                                         own.map(() => carriedAs(kind)), dx, dy, ownKey)) { halted = true; break; }
+      const cid = c.cart, kind = cartKindOf(c);
+      halted = true;
+      if (shoveCart(next, cid, p, dx, dy, false, [], true).ok) { kick = { cid, entry: [...p] }; break; }
+      const back = [p[0] - dx, p[1] - dy];
+      const it = inGrid(next, ...back) ? cell(next, ...back) : null;
+      if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)
+          && (!isBarrow(kind) || barrowScoops(kind, -dx, -dy))) {
+        const took = chainOf(it);
+        setChain(it, []);
+        setChain(c, took);
+        moved.push(moves({ o: took[0], from: back, to: [...p], parent: cid }));
+      } else {
+        bodies.push(moves({ cells: cartCells(next, cid), lane: CART_LANE, ref: cid, dx: 0, dy: 0,
+                            effect: 'rattles', blow: [dx, dy] }));
       }
-      if (j === 0) {
-        const back = [p[0] - dx, p[1] - dy];
-        const it = inGrid(next, ...back) ? cell(next, ...back) : null;
-        if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)
-            && (!isBarrow(kind) || barrowScoops(kind, -dx, -dy))) {
-          const took = chainOf(it);
-          setChain(it, []);
-          setChain(c, took);
-          moved.push(moves({ o: took[0], from: back, to: [...p], parent: cid }));
-          halted = true;
-        } else {
-          bodies.push(moves({ cells: own, lane: CART_LANE, ref: cid, dx: 0, dy: 0,
-                              effect: 'rattles', blow: [dx, dy] }));
-        }
-        break;
-      }
-      letGo(next, own);
-      moveBody(next, own, j * dx, j * dy);
-      bodies.push(moves({ cells: own, lane: CART_LANE, ref: cid, dx: j * dx, dy: j * dy }));
-      if (halted) break;
-      const head = own.reduce((a, b) => (a[0] * dx + a[1] * dy >= b[0] * dx + b[1] * dy ? a : b));
-      p = [head[0] + (j + 1) * dx, head[1] + (j + 1) * dy];
-      continue;
+      break;
     }
     const multi = isMultiCell(c.o), pid = c.pid, code = c.o;
     const own = multi ? pieceCells(next, c.pid) : [[...p]];
@@ -831,7 +813,17 @@ function handOff(next, from, dx, dy, step) {
     p = [lead[0] + (j + 1) * dx, lead[1] + (j + 1) * dy];
   }
   if (!halted) strikeBack(next, p, dx, dy, step);
-  return { moved, bodies, gone };
+  return { moved, bodies, gone, kick };
+}
+
+/** Result `r` of a move, then the shove of the cart `kick` names, which that move struck. The raccoon
+ *  stays where `r` left him. */
+function andThen(r, kick, dx, dy) {
+  if (!kick) return r;
+  const c = shoveCart(r.next, kick.cid, kick.entry, dx, dy, r.frames !== undefined, [], true);
+  if (!c.ok) throw new Error(`a struck cart at ${kick.entry} would not move a second time`);
+  return r.frames === undefined ? { ...r, next: c.next }
+    : { ...r, next: c.next, frames: [...r.frames, ...c.frames.slice(1)], steps: [...r.steps, ...c.steps] };
 }
 
 // A multi-cell thing moves with all its cells: one cell alone would leave halves that the board
@@ -1214,9 +1206,9 @@ function strikeBack(next, at, dx, dy, step) {
  * default, since the clones cost.
  *
  * `tail` is a run of touching things flush BEHIND the cart, closest first, which the same shove
- * is driving.
+ * is driving. `struck` is true when a thing that rolled into the cart shoves it, not the raccoon.
  */
-function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
+function shoveCart(s, cid, entry, dx, dy, trace, tail = [], struck = false) {
   const kind = cartKindOf(cell(s, ...entry));
   const barrow = isBarrow(kind);
   const heavy = isHeavyCart(s, cid);
@@ -1386,7 +1378,7 @@ function shoveCart(s, cid, entry, dx, dy, trace, tail = []) {
   }
 
   const racTo = tail.length ? [s.rac.x + dx, s.rac.y + dy] : entry;
-  next.rac = isClearFloor(next, ...racTo) ? { x: racTo[0], y: racTo[1] } : { ...s.rac };
+  if (!struck) next.rac = isClearFloor(next, ...racTo) ? { x: racTo[0], y: racTo[1] } : { ...s.rac };
   if (trace) for (let k = 1; k < frames.length; k++) frames[k].rac = { ...next.rac };
 
   return trace ? { ok: true, kind: PUSH, next, frames, steps } : { ok: true, kind: PUSH, next };
@@ -1638,7 +1630,7 @@ function pushBody({ s, dx, dy, tx, ty, target, o, done }) {
   if (swallowed)
     step.gone.push(leaves({ cells: own, lane: BODY_LANE, o, ref: target.pid, ...bodyTakes[0] }));
   step.gone.push(...passed.gone);
-  return done(next, PUSH, step);
+  return andThen(done(next, PUSH, step), passed.kick, dx, dy);
 }
 
 function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
@@ -1702,7 +1694,7 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
     : { moved: [], bodies: [], gone: [] };
 
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
-  if (!opts.trace) return { ok: true, kind: PUSH, next };
+  if (!opts.trace) return andThen({ ok: true, kind: PUSH, next }, passedTo.kick, dx, dy);
 
   const frames = [cloneState(s), rolled];
   const steps = [mkStep({
@@ -1731,7 +1723,7 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
     }
   }
   for (let i = 1; i < frames.length; i++) frames[i].rac = { ...next.rac };
-  return { ok: true, kind: PUSH, next, frames, steps };
+  return andThen({ ok: true, kind: PUSH, next, frames, steps }, passedTo.kick, dx, dy);
 }
 
 function pushClosedCabinet({ s, dx, dy, tx, ty, o, done }) {
@@ -1875,7 +1867,8 @@ function pushSlide({ s, dx, dy, tx, ty, o, done }) {
   else if (SLIDES[o].covers && cover(cell(next, ...at)))
     step.gone.push(leaves({ o, cells: [[tx, ty]], effect: 'covers' }));
   else drop(next, at, [lands]);
-  if (carried && !swallowed && !shove && !halted) handOff(next, [at[0] + dx, at[1] + dy], dx, dy, step);
+  const passed = carried && !swallowed && !shove && !halted ? handOff(next, [at[0] + dx, at[1] + dy], dx, dy, step) : null;
+  if (passed) { step.moved.push(...passed.bodies, ...passed.moved); step.gone.push(...passed.gone); }
 
   const grip = cell(next, tx, ty).grip;
   cell(next, tx, ty).o = NONE;
@@ -1888,7 +1881,7 @@ function pushSlide({ s, dx, dy, tx, ty, o, done }) {
     }
   }
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
-  return done(next, PUSH, step);
+  return andThen(done(next, PUSH, step), passed?.kick, dx, dy);
 }
 
 export function step(s, dir) {
