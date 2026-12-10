@@ -62,8 +62,9 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   }));
   let board = null;
   const wet = (x, y) => inGrid(board, x, y) && (cell(board, x, y).water || cell(board, x, y).bridge);
-  const lane = ter => (x, y) => inGrid(board, x, y) && cell(board, x, y).ter === ter;
+  const lane = ter => (x, y) => inGrid(board, x, y) && (cell(board, x, y).ter === ter || cell(board, x, y).glassIn === ter);
   const GROUND_HAS = { water: wet, tar: lane(TAR), grease: lane(GREASE) };
+  const GROUND_NAME = { [TAR]: 'tar', [GREASE]: 'grease' };
   /** The pixels, in room px, that `under` (water, tar or grease) draws over cell (x, y)'s floor; none for null.
    *  `has(x, y)` says which cells hold the same. */
   const groundPx = (x, y, under, has = GROUND_HAS[under]) => !under ? []
@@ -209,9 +210,9 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     },
     grease(x, y) { this.floor(x, y); put(groundPx(x, y, 'grease'), 0, 0); },
     tar(x, y) { this.floor(x, y); put(groundPx(x, y, 'tar'), 0, 0); },
-    /** `under`: what the glass lies in, 'water', 'tar' or 'grease', or null for bare floor. `has(x, y)` says which
-     *  cells hold the same. `look` is the look of the glass. */
-    glass(x, y, under = null, has = GROUND_HAS[under], look = GLASS_LOOK) {
+    /** `under`: what the glass lies in, 'water', 'tar' or 'grease', or null for bare floor; by default the board's.
+     *  `has(x, y)` says which cells hold the same. `look` is the look of the glass. */
+    glass(x, y, under = GROUND_NAME[cell(board, x, y).glassIn] ?? null, has = GROUND_HAS[under], look = GLASS_LOOK) {
       const ground = groundPx(x, y, under, has);
       this.floor(x, y); put(ground, 0, 0);
       put(glassCell(x, y, lane(GLASS), look, belowOf(ground)), P(x), P(y));

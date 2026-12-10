@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, GLASS } from '../src/rules.js';
+import { explain, stateKey, pour, GLASS, TAR, GREASE } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
 const S = (grid, water) => toState({ id: 't', grid, water });
@@ -65,6 +65,21 @@ test('a pane shatters into the next cell and leaves broken glass there', () => {
 
 test('a pane shoved onto tar or grease shatters, and its glass takes the cell', () => {
   for (const ter of 'T%') assert.equal(toWater(push(S(['@g---E'], [`--${ter}---`]), 'r'))[0][2], '*', ter);
+});
+
+test('glass that breaks onto tar or grease keeps it under it for its look, and the cell is only glass', () => {
+  const bare = push(S(['@g---E']), 'r');
+  for (const [mark, code] of [['T', TAR], ['%', GREASE]]) {
+    const s = push(S(['@g---E'], [`--${mark}---`]), 'r');
+    assert.equal(s.cells[0][2].glassIn, code, mark);
+    assert.equal(stateKey(s), stateKey(bare), `${mark}: the board is the board of glass on floor`);
+  }
+});
+
+test('water poured over glass in tar takes the tar away', () => {
+  const s = push(S(['@g---E'], ['--T---']), 'r');
+  pour(s.cells[0][2]);
+  assert.equal(s.cells[0][2].glassIn, undefined);
 });
 
 test('a pane with nowhere to fall breaks where it stands, and he stays put', () => {

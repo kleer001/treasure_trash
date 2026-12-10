@@ -377,6 +377,7 @@ export const canStand = isClearFloor;
 export function pour(c) {
   if (isGrate(c)) return;
   if (c.ter === GREASE || c.ter === TAR) c.ter = undefined;
+  delete c.glassIn;
   c.water = true;
 }
 
@@ -1566,7 +1567,11 @@ function breakPane(next, at, dx, dy, step) {
   const ahead = [at[0] + dx, at[1] + dy];
   const lands = travelsInto(next, ...ahead, dx, dy) ? ahead : at;
   cell(next, ...at).o = NONE;
-  if (!isGrate(cell(next, ...lands))) cell(next, ...lands).ter = GLASS;
+  const c = cell(next, ...lands);
+  if (!isGrate(c)) {
+    if (isTar(c) || isGrease(c)) c.glassIn = c.ter;
+    c.ter = GLASS;
+  }
   step.gone.push(leaves({ o: PANE, cells: [at] }));
   step.spawned.push(arrives({ o: NONE, cells: [lands], from: at, blow: [dx, dy] }));
   return lands;
