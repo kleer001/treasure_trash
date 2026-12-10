@@ -182,9 +182,11 @@ const motion = createMotion({ clips, pixel: PIXEL, state: () => play.state, cloc
 // In the pixel art the room is drawn off screen, and the screen frames it.
 const screenCv = document.getElementById('screen');
 const screen = PIXEL ? createScreen({ canvas: screenCv, art: await loadScreenArt(new URL('./art/', import.meta.url)), C: CS }) : null;
-// Sized in device pixels: a canvas squeezed by a ratio that is not whole drops and doubles pixel columns.
-const fitScreen = () => Object.assign(screenCv.style, { width: `${screenCv.width / devicePixelRatio}px`, height: `${screenCv.height / devicePixelRatio}px` });
-if(PIXEL){ document.body.classList.add('pixel'); fitScreen(); addEventListener('resize', fitScreen); }
+// Where the screen may go: the page's width, and the window's height below the screen's top edge.
+const screenSpace = () => ({ w: document.documentElement.clientWidth,
+  h: innerHeight - (screenCv.getBoundingClientRect().top + scrollY), dpr: devicePixelRatio });
+let space = null;
+if(PIXEL){ document.body.classList.add('pixel'); space = screenSpace(); addEventListener('resize', () => { space = screenSpace(); kick(); }); }
 if(PIXEL) for(const job of tracings()) askIdle(job);
 const rewind = createRewind({ ctx, pixel: PIXEL, clock: clockMs, since, kick: () => kick() });
 const painter = createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL });
@@ -213,7 +215,7 @@ function paintHud(){
 
 function present(){
   const L = LEVELS[play.cur];
-  screen.paint({ room: cv, cols: play.state.cols, rows: play.state.rows, left: `${pad(L.id)}  ${L.name ?? ''}`, right: `Moves ${play.moves}  Par ${L.par}`,
+  screen.paint({ room: cv, cols: play.state.cols, rows: play.state.rows, space, left: `${pad(L.id)}  ${L.name ?? ''}`, right: `Moves ${play.moves}  Par ${L.par}`,
     ...crowPanel.screenView(),
     wall: winWipe.live ? (c, w, h) => winWipe.drawWall(c, { w, h }) : null });
 }

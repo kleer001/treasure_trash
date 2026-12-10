@@ -91,7 +91,7 @@
   .crowline{font-weight:600}
   /* The pixel art: the screen frames the room and the crow, so the page's own copies go. */
   .screen{display:none}
-  body.pixel .wrap{max-width:none;width:max-content}
+  body.pixel .wrap{max-width:none;width:max-content;padding:0}
   body.pixel .screen{display:block;max-width:none;border:0;margin:.4rem 0 1rem;image-rendering:pixelated}
   body.pixel header,body.pixel #cv,body.pixel .crow,body.pixel .hud .name,body.pixel .hud .moves{display:none}
   /* A speech: the crow alone in the middle of the screen, the page hidden behind the veil. */
