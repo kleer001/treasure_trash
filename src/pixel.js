@@ -19,7 +19,7 @@ import { door } from './art/door.js';
 import { BARROW } from './art/barrow.js';
 import { SPONGE } from './art/sponge.js';
 import { CARDBOARD } from './art/cardboard.js';
-import { SOAKED_LOOK, soakedSponge, soakedCardboard } from './art/soaked.js';
+import { SOAKED_LOOK, soakedSponge, soakedCardboard, drained } from './art/soaked.js';
 import { liquidOf, SPLASH, kindIn } from './stage.js';
 import { GRATE } from './art/grate.js';
 import { ONEWAY } from './art/oneway.js';
@@ -27,12 +27,12 @@ import { TYRE } from './art/tyre.js';
 import { bicycle } from './art/bicycle.js';
 import { CHAIR } from './art/chair.js';
 import { BROOM } from './art/broom.js';
-import { CABINET, CABINET_OPEN } from './art/cabinet.js';
+import { drawerSprite } from './art/cabinet.js';
 import { RUG, TURNS } from './art/rug.js';
 import { COUCH } from './art/couch.js';
 import { MAGNET } from './art/magnet.js';
 import { LOOKS, slickCell } from './art/slick.js';
-import { GLASS_LOOK, glassCell } from './art/glass.js';
+import { GLASS_LOOK, glassCell, seenOver } from './art/glass.js';
 import { ACTIONS, draw, mirror } from './art/cartoon.js';
 import { VIEW, place } from './art/press.js';
 import { cell, inGrid, BAG, TRASH, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, JUG, JUG_EMPTY, WHEELIE_EMPTY, PANE, GREASE, TAR, GLASS } from './rules.js';
@@ -63,6 +63,17 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   let board = null;
   const wet = (x, y) => inGrid(board, x, y) && (cell(board, x, y).water || cell(board, x, y).bridge);
   const lane = ter => (x, y) => inGrid(board, x, y) && cell(board, x, y).ter === ter;
+  const GROUND_HAS = { water: wet, tar: lane(TAR), grease: lane(GREASE) };
+  /** The pixels, in room px, that `under` (water, tar or grease) draws over cell (x, y)'s floor; none for null.
+   *  `has(x, y)` says which cells hold the same. */
+  const groundPx = (x, y, under, has = GROUND_HAS[under]) => !under ? []
+    : under === 'water' ? puddle(x, y, C, has)
+    : slickCell(x, y, has, LOOKS[under]).map(([a, b, c]) => [x * C + a, y * C + b, c]);
+  /** The colour at each room px of ground pixels `px` laid on the floor. */
+  const belowOf = px => {
+    const at = new Map(px.map(([a, b, c]) => [`${a},${b}`, c]));
+    return (a, b) => at.get(`${a},${b}`) ?? ((a + 1) % C === 0 || (b + 1) % C === 0 ? SEAM : FLOOR);
+  };
 
   const P = v => Math.round(v * C);
   const put = (px, x0, y0) => { for (const [a, b, col] of px) { ctx.fillStyle = col; ctx.fillRect(x0 + a, y0 + b, 1, 1); } };
@@ -108,11 +119,12 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   /** The drawings `look(kind)` makes for each kind of soaking that `SOAKED_LOOK[of]` has, by kind. */
   const soakedLooks = (of, look) => Object.fromEntries(Object.keys(SOAKED_LOOK[of]).map(k => [k, look(k)]));
   const SPONGE_LOOKS = soakedLooks('sponge', soakedSponge), CARDBOARD_LOOKS = soakedLooks('cardboard', soakedCardboard);
-  // A sheet soaks in steps, so a beat draws a handful of drawings, each made once.
-  const SOAK_STEPS = 8, partSoaked = new Map();
-  const soakingCardboard = (kind, soak) => {
-    const n = Math.round(soak * SOAK_STEPS), key = `${kind}/${n}`;
-    if (!partSoaked.has(key)) partSoaked.set(key, soakedCardboard(kind, SOAKED_LOOK.cardboard[kind], n / SOAK_STEPS));
+  // A soak goes in steps, so it draws a handful of drawings, each made once.
+  const SOAK_STEPS = 16, partSoaked = new Map();
+  const PART_SOAKED = { sponge: (kind, k) => soakedSponge(kind, undefined, undefined, k), cardboard: (kind, k) => soakedCardboard(kind, undefined, k) };
+  const soaking = (of, kind, soak) => {
+    const n = Math.round(soak * SOAK_STEPS), key = `${of}/${kind}/${n}`;
+    if (!partSoaked.has(key)) partSoaked.set(key, PART_SOAKED[of](kind, n / SOAK_STEPS));
     return partSoaked.get(key);
   };
   /** What the cell nearest (x, y) holds that a thing on it soaks up, as `liquidOf` in stage.js says. */
@@ -195,11 +207,22 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
       this.floor(x, y);
       put(filled || fill >= 1 ? crossing(T, x, y, C, wet, 6) : puddle(x, y, C, wet), 0, 0);
     },
-    grease(x, y) { this.floor(x, y); put(slickCell(x, y, lane(GREASE), LOOKS.grease), P(x), P(y)); },
-    tar(x, y) { this.floor(x, y); put(slickCell(x, y, lane(TAR), LOOKS.tar), P(x), P(y)); },
-    glass(x, y) { this.floor(x, y); put(glassCell(x, y, lane(GLASS), GLASS_LOOK), P(x), P(y)); },
-    /** `soaked` is what the sheet covering the cell soaked up: a key of `SOAKED_LOOK.cardboard`, or null. */
-    covered(x, y, soaked) { this.floor(x, y); put((CARDBOARD_LOOKS[soaked] ?? CARDBOARD).px, P(x), P(y)); },
+    grease(x, y) { this.floor(x, y); put(groundPx(x, y, 'grease'), 0, 0); },
+    tar(x, y) { this.floor(x, y); put(groundPx(x, y, 'tar'), 0, 0); },
+    /** `under`: what the glass lies in, 'water', 'tar' or 'grease', or null for bare floor. `has(x, y)` says which
+     *  cells hold the same. `look` is the look of the glass. */
+    glass(x, y, under = null, has = GROUND_HAS[under], look = GLASS_LOOK) {
+      const ground = groundPx(x, y, under, has);
+      this.floor(x, y); put(ground, 0, 0);
+      put(glassCell(x, y, lane(GLASS), look, belowOf(ground)), P(x), P(y));
+    },
+    /** `under` is what lies under the sheet covering the cell: a key of `SOAKED_LOOK.cardboard`, `'glass'`, or null. */
+    covered(x, y, under, soak = 1) {
+      if (under === 'glass') this.glass(x, y); else this.floor(x, y);
+      put((CARDBOARD_LOOKS[under] && soak < 1 ? soaking('cardboard', under, soak) : CARDBOARD_LOOKS[under] ?? CARDBOARD).px, P(x), P(y));
+    },
+    /** The `kind` slick on cell (x, y), `k` of it gone into the sponge there. `has(x, y)` says whether a cell holds the same slick. */
+    drain(x, y, kind, k, has) { this.floor(x, y); put(drained(kind, x, y, has, k), 0, 0); },
     grate(x, y) { this.floor(x, y); put(GRATE.px, P(x), P(y)); },
     oneway(x, y, dir) { this.floor(x, y); put(ONEWAY[dir].px, P(x), P(y)); },
     /** `roll` is how far the shutter is up and the shimmer's frame. */
@@ -249,7 +272,8 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
      *  `ground(f)` drawing the glass down on its cell's floor. */
     shatter(spec) {
       const clip = paneShatter({ ...spec, look: GLASS_LOOK });
-      return { end: clip.end, ground: f => put(clip.ground(f), 0, 0),
+      const below = belowOf(groundPx(...spec.to, cell(board, ...spec.to).water ? 'water' : null));
+      return { end: clip.end, ground: f => put(seenOver(clip.ground(f), below, GLASS_LOOK), 0, 0),
         layers: f => clip.layers(f).map(({ kind, foot, px }) => ({ kind, foot, paint: () => put(px, 0, 0) })) };
     },
     pane(x, y) { thing(PANE, x, y); },
@@ -273,23 +297,25 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     /** A lone splash has no look of its own: the clip of the pour draws the whole spray. */
     splash() {},
 
-    /** `soaked` is what it soaked up last: a key of `SOAKED_LOOK.sponge`, or null. */
-    sponge(x, y, soaked = null) {
-      const s = SPONGE_LOOKS[liquidAt(x, y) ?? soaked] ?? SPONGE;
+    /** `soaked` is what it soaked up last: a key of `SOAKED_LOOK.sponge`, or null. `soak` is how far a sponge that is soaking has gone, 0 to 1. */
+    sponge(x, y, soaked = null, soak = 1) {
+      const kind = liquidAt(x, y) ?? soaked;
+      const s = kind && soak < 1 ? soaking('sponge', kind, soak) : SPONGE_LOOKS[kind] ?? SPONGE;
       put(s.px, P(x) + Math.floor((C - s.w) / 2) + s.dx, P(y) + C - s.h - 1 + s.dy);
     },
     /** `soak` is how far a sheet that is soaking has gone, 0 to 1. */
     cardboard(x, y, soaked = null, soak = 1) {
       const kind = liquidAt(x, y) ?? soaked;
-      put((kind && soak < 1 ? soakingCardboard(kind, soak) : CARDBOARD_LOOKS[kind] ?? CARDBOARD).px, P(x), P(y));
+      put((kind && soak < 1 ? soaking('cardboard', kind, soak) : CARDBOARD_LOOKS[kind] ?? CARDBOARD).px, P(x), P(y));
     },
     tyre(x, y, horizontal) { upright(horizontal ? 'tyreH' : 'tyreV', TYRE[horizontal ? 'H' : 'V'], x, y); },
     chair(x, y) { upright('chair', CHAIR, x, y); },
     broom(x, y) { upright('broom', BROOM, x, y); },
     magnet(x, y, face) { upright('magnet', MAGNET[face], x, y); },
     barrow(x, y, face) { upright('barrow', BARROW[face], x, y); },
-    cabinet(x, y, face, open) {
-      const s = (open ? CABINET_OPEN : CABINET)[face], up = s.raised?.at;
+    /** `out` is how far the drawer is out: 0 shut, 1 fully out. */
+    cabinet(x, y, face, out) {
+      const s = drawerSprite(face, out), up = s.raised?.at;
       const parts = up ? [{ name: 'cabinet', at: s.px.flatMap((_, i) => (up.has(i) ? [] : [i])) }, { name: 'drawer', at: [...up], base: s.raised.lift }]
         : [{ name: 'cabinet' }];
       drawFloat(floatOf({ ...s, x: Math.floor(C / 2) - s.ax, y: C - s.foot - 2, parts }, x, y, afloatAt(x, y)));

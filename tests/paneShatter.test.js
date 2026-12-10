@@ -27,6 +27,6 @@ for (const dir of 'udlr') {
 
   test(`a pane shoved ${dir} ends as the glass of the cell it fell on`, () => {
     assert.equal(layers(end).length, 0);
-    assert.deepEqual(painted(ground(end)), painted(glassCell(...to, has, GLASS_LOOK).map(([x, y, c]) => [to[0] * C + x, to[1] * C + y, c])));
+    assert.deepEqual(painted(ground(end)), painted(glassCell(...to, has, GLASS_LOOK).map(([x, y, ...rest]) => [to[0] * C + x, to[1] * C + y, ...rest])));
   });
 }

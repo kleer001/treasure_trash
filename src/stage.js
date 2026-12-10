@@ -9,7 +9,7 @@
 // owns a fractional position, and can be parented to a cart rather than standing on a square.
 
 import { NONE, cell, cartCells, pieceCells, isCart, isMultiCell,
-         carriedKind, chainOf, restsOn, CAN_EMPTY, BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, GREASE, TAR } from './rules.js';
+         carriedKind, chainOf, restsOn, CAN_EMPTY, BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, GREASE, TAR, GLASS } from './rules.js';
 import { handleAt, anchorOf, depthLane, laneDepth, laneOf,
          CART_LANE, BODY_LANE, RAC_LANE, isBodyLane } from './handles.js';
 import { mulberry32 } from './rng.js';
@@ -66,7 +66,7 @@ export const kindIn = (lane, o, effect) => (lane === CART_LANE ? CART : lane ===
 export function stageFrom(state, seed = 1, decor = null) {
   const rnd = mulberry32(seed);
   const stage = { sprites: [], nextId: 0,
-                  covered: new Map([...(decor ?? [])].filter(([h]) => laneOf(h) === COVER).map(([h, d]) => [h, d.soaked])) };
+                  covered: new Map([...(decor ?? [])].filter(([h]) => laneOf(h) === COVER).map(([h, d]) => [h, d.under])) };
   const mint = (kind, x, y, extra = {}) => {
     const sp = { id: stage.nextId++, kind, x, y, ax: x, ay: y, tx: x, ty: y, depth: 0,
                  seed: (rnd() * 0x100000000) >>> 0, parent: null, dying: false, ...extra };
@@ -121,12 +121,14 @@ const offsets = (cells, ox, oy) => cells.map(([x, y]) => [x - ox, y - oy]);
 
 export const LIES = new Set([CAN_EMPTY, BIN_EMPTY, JUG_EMPTY]);
 const SOAKERS = new Set([SPONGE, CARDBOARD]);
-// A covered cell is no sprite, so what its sheet soaked up is kept under a handle on a lane of its own.
+// A covered cell is no sprite, so what lies under its sheet is kept under a handle on a lane of its own.
 const COVER = 'cover';
-/** What the sheet covering cell (x, y) on `stage` soaked up: a key of `SOAKED_LOOK.cardboard`, or null. */
+/** What lies under the sheet covering cell (x, y) on `stage`: as `underOf` says, or null. */
 export const coverOf = (stage, x, y) => stage.covered.get(handleAt([x, y], COVER)) ?? null;
 /** What a thing on cell `c` soaks up or stands in: a key of `SOAKED_LOOK` in art/soaked.js, or null. */
 export const liquidOf = c => (c.water ? 'water' : c.ter === GREASE ? 'grease' : c.ter === TAR ? 'tar' : null);
+/** What a sheet laid on cell `c` lies on that shows: what it soaks up, `'glass'`, or null. */
+const underOf = c => liquidOf(c) ?? (c.ter === GLASS ? 'glass' : null);
 /** The way a move of (dx, dy) went. */
 const wayOf = (dx, dy) => (!dx && !dy ? null
   : Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy > 0 ? 'd' : 'u'));
@@ -162,7 +164,7 @@ function decorOf(stage) {
   const out = new Map();
   for (const sp of stage.sprites)
     if (!sp.dying && !sp.spent && (sp.heading || sp.lie || sp.soaked)) out.set(sp.handle, { heading: sp.heading, lie: sp.lie, soaked: sp.soaked });
-  for (const [h, soaked] of stage.covered) out.set(h, { soaked });
+  for (const [h, under] of stage.covered) out.set(h, { under });
   return out;
 }
 
@@ -273,7 +275,10 @@ export function applyStep(stage, step, racTo = null, board = null) {
     if (!sp) return;
     sp.spent = true;
     if (g.effect === 'falls') sp.falls = true;
-    else if (g.effect === 'covers') { sp.covers = true; sp.covering = liquidOf(cell(board, sp.tx, sp.ty)); }
+    else if (g.effect === 'covers') {
+      const c = cell(board, sp.tx, sp.ty);
+      sp.covers = true; sp.covering = liquidOf(c); sp.under = underOf(c);
+    }
     else if (g.effect === 'fills') {
       sp.soaks = true;
       // Taking the cell's seed now is what makes the swap invisible.
@@ -341,7 +346,6 @@ export function advance(stage, u, cells = 0) {
     if (sp.nudge) { sp.x += sp.nudge[0] * NUDGE * bump(u); sp.y += sp.nudge[1] * NUDGE * bump(u); }
     if (sp.rattle) sp.tilt = wobble(u) * (sp.rattle[0] || sp.rattle[1]);
     if (sp.dying) sp.deflate = 1 - u;
-    if (sp.covers) sp.soak = u;
     if (sp.soaks) {
       const fly = Math.min(1, u / FILL_AT);
       sp.x = sp.ax + (sp.tx - sp.ax) * fly;
@@ -375,7 +379,7 @@ export const bump = u => (u < HIT ? u / HIT : Math.pow(1 - (u - HIT) / (1 - HIT)
 
 export function settle(stage) {
   advance(stage, 1);
-  for (const sp of stage.sprites) if (sp.covers && sp.covering) stage.covered.set(handleAt([sp.tx, sp.ty], COVER), sp.covering);
+  for (const sp of stage.sprites) if (sp.covers && sp.under) stage.covered.set(handleAt([sp.tx, sp.ty], COVER), sp.under);
   stage.sprites = stage.sprites.filter(sp => !sp.dying && !sp.spent);
   for (const sp of stage.sprites) {
     sp.nudge = null;                       // it landed; the next beat starts from the board
@@ -463,7 +467,7 @@ export function timeline(r, cellTime) {
       segs.push({ items: run, cells: run.length, dur: run.length * cellTime, roll: true, pace: 1 });
     } else {
       const it = entry(i++);
-      const roll = it.step.impact === true;
+      const roll = it.step.impact === true || dist(it.step) > 1;
       const beats = (roll ? dist(it.step) : 1) + (drops(it.step) ? 2 : 0);
       segs.push({ items: [it], cells: dist(it.step), dur: beats * cellTime,
                   roll, pace: roll ? dist(it.step) : 0 });

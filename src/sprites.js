@@ -149,9 +149,10 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
     },
 
     // Shards, angular and pale, so it reads as a surface you would not put a foot on.
-    glass(x, y) {
+    /** `wet`: the glass lies in water. */
+    glass(x, y, wet = false) {
       const x0 = px(x), y0 = px(y);
-      api.floor(x, y);
+      if (wet) api.water(x, y, false); else api.floor(x, y);
       ctx.fillStyle = P.glass; ctx.strokeStyle = P.glassEdge; ctx.lineWidth = 1.5;
       const shard = pts => {
         ctx.beginPath();
@@ -407,7 +408,7 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
       }
     },
 
-    cabinet(x, y, face, open) {
+    cabinet(x, y, face, out) {
       const x0 = px(x) + PAD, y0 = px(y) + PAD, w = CS - 2 * PAD, h = CS - 2 * PAD;
       ctx.fillStyle = P.cab; ctx.strokeStyle = P.cabEdge; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 3); ctx.fill(); ctx.stroke();
@@ -416,7 +417,7 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
       const cx = px(x) + CS / 2 + fx * CS * 0.30, cy = px(y) + CS / 2 + fy * CS * 0.30;
       const pw = fx ? CS * 0.08 : CS * 0.34, ph = fx ? CS * 0.34 : CS * 0.08;
       ctx.fillRect(cx - pw / 2, cy - ph / 2, pw, ph);
-      if (open) {
+      if (out > 0) {
         ctx.strokeStyle = P.cabEdge; ctx.lineWidth = 2;
         ctx.beginPath();
         if (fx) { ctx.moveTo(px(x) + CS / 2, y0 + 2); ctx.lineTo(px(x) + CS / 2, y0 + h - 2); }
@@ -926,7 +927,7 @@ export function drawOccupant(sprites, codes, o, x, y, opts = {}) {
   else if (o === codes.WHEELIE_EMPTY) sprites.wheelie(x, y, false);
   else if (o === codes.JUG) sprites.jug(x, y, true);
   else if (o === codes.JUG_EMPTY) sprites.jug(x, y, false, lie);
-  else if (o === codes.SPONGE) sprites.sponge(x, y, soaked);
+  else if (o === codes.SPONGE) sprites.sponge(x, y, soaked, soak);
   else if (o === codes.CARDBOARD) sprites.cardboard(x, y, soaked, soak);
   else if (o === codes.PANE) sprites.pane(x, y);
   else if (o === codes.TIRE_H) sprites.tyre(x, y, true);
@@ -937,7 +938,7 @@ export function drawOccupant(sprites, codes, o, x, y, opts = {}) {
   // A barrow riding in something is drawn as the barrow it is — being carried is a fact about
   // where it is, not about what it looks like.
   else if (codes.carriedFace(o)) sprites.barrow(x, y, codes.carriedFace(o));
-  else if (codes.cabinetFace(o)) sprites.cabinet(x, y, codes.cabinetFace(o), codes.isCabinetOpen(o));
+  else if (codes.cabinetFace(o)) sprites.cabinet(x, y, codes.cabinetFace(o), codes.isCabinetOpen(o) ? 1 : 0);
   // An occupant with no drawing here would be invisible on the board. That is a rules bug, and the
   // throw shows it at once rather than in a playtest.
   else if (o !== codes.NONE) throw new Error(`no drawing for occupant ${o}`);

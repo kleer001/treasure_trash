@@ -30,6 +30,9 @@ Run `./run.sh`, then open a page under `/art/bench/`.
 | `tear.html` | The bag rip, with mound piles. |
 | `screen.html` | The whole screen at 480×270 with 24 px cells: a top strip for the room's name and moves, a room from a level pack centred in the board area at 1×, 1.5× or 2× its art's size, and the crow's dock at the bottom with a sample line and a choice of portrait. A portrait with frames says the line one syllable at a time, its beak opening 1 → 2 → 3 → 2 → 1 for each, and blinks on a seeded timer; every timing is counted in 60 Hz frames. |
 | `draft.html` | Pixel-art drafts for the pieces. Each piece has up to three versions, shown at 1×, at 4× and in a 4×3 room beside a can and a box. Keep, Toss and Redo verdicts and notes go to `/notes`. |
+| `drawer.html` | The file cabinet's drawer: one curve of keys for its opening and one for its shut, each with the knock it gives the cabinet. It plays the four ways a drawer moves: shoved open, knocked open by a thing that rolls to its back, pushed in, and shut by a shove that slides the cabinet over it. |
+| `soak.html` | How long a soak takes: the cardboard sheet darkening on water and on tar, and the sponge taking up water, grease and tar, each shoved one cell by the raccoon. |
+| `glass-ground.html` | Broken glass on bare floor, in water, in tar and in grease, with how much of the ground each part of a shard takes on. |
 
 Each page saves its controls in `localStorage` under a `trash-*` key and reads the others'
 keys, so a change on one page shows on the next. `src/art/look.json` holds the defaults a page

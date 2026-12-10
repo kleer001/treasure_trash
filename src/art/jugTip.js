@@ -2,9 +2,8 @@
 import { DIRS } from '../rules.js';
 import { C } from './flight.js';
 import { PUDDLE, WATER } from './water.js';
-import { slickCell } from './slick.js';
+import { slickCell, reachOf, cutRound } from './slick.js';
 import { pourSplash, SPLASH } from './splash.js';
-import { N4 } from './spread.js';
 import { hexPixels } from './pile.js';
 import { arc, clamp, degAt, evenEnd, fallKeys, onTwos, quadOut } from './timing.js';
 
@@ -92,11 +91,8 @@ export function createJugTip({ drawing, full, dy }) {
       const d = k.flow * (flowed(f) - flowed(keys.still));
       const all = slickCell(wx, wy, wet, { ...look, sheen: k.sheen0 + (look.sheen - k.sheen0) * slowed(f) }, [ux * d, uy * d])
         .map(([x, y, c]) => [wx * C + x, wy * C + y, c]);
-      const reach = Math.max(...all.map(([x, y]) => Math.hypot(x + 0.5 - lands[0], y + 0.5 - lands[1])));
-      const r = reach * quadOut(Math.min(1, (f - keys.wet) / Math.max(1, keys.grown - keys.wet))) + 0.01;
-      const grown = all.filter(([x, y]) => Math.hypot(x + 0.5 - lands[0], y + 0.5 - lands[1]) <= r);
-      const inside = new Set(grown.map(([x, y]) => `${x},${y}`)), mine = (x, y) => Math.floor(x / C) === wx && Math.floor(y / C) === wy;
-      return grown.map(([x, y, c]) => [x, y, N4.some(([a, b]) => mine(x + a, y + b) && !inside.has(`${x + a},${y + b}`)) ? look.edge : c]);
+      const r = reachOf(all, lands) * quadOut(Math.min(1, (f - keys.wet) / Math.max(1, keys.grown - keys.wet))) + 0.01;
+      return cutRound(all, lands, r, look.edge, (x, y) => Math.floor(x / C) === wx && Math.floor(y / C) === wy);
     }
 
     function layers(f, along) {

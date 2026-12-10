@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glass on the ground</title>
+<link rel="stylesheet" href="trash/knobs.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { GLASS_LOOK } from '../../src/art/glass.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, sliders, resetAll, zoom, autosaver } from './trash/knobs.js';
+
+const KEY = 'trash-glass-ground', $ = id => document.getElementById(id);
+const D = { ...GLASS_LOOK.through, zoom: 4 }, s = load(KEY, D);
+const UNDER = [null, 'water', 'tar', 'grease'];
+const W = UNDER.length * 2 + 1;
+const grid = ['#'.repeat(W + 2), `#${'-'.repeat(W)}#`, `#@${'-'.repeat(W - 2)}E#`, '#'.repeat(W + 2)];
+const water = ['', '-' + UNDER.map(() => '-*').join('') + '--', '', ''].map(r => r.padEnd(W + 2, '-'));
+const board = toState({ id: 'glass', grid, water });
+
+const art = await loadPixelArt(new URL('../../src/art/', import.meta.url));
+const src = document.createElement('canvas');
+src.width = (W + 2) * C; src.height = grid.length * C;
+const S = createPixelSprites({ ctx: src.getContext('2d'), art });
+S.setBoard(board);
+
+function draw() {
+  const look = { ...GLASS_LOOK, through: { fill: s.fill, edge: s.edge, dark: s.dark, glare: s.glare } };
+  grid.forEach((row, y) => [...row].forEach((g, x) => (g === '#' ? S.wall(x, y) : S.floor(x, y))));
+  UNDER.forEach((under, i) => { const x = 2 + i * 2; S.glass(x, 1, under, (a, b) => a === x && b === 1, look); });
+  const out = $('view');
+  out.width = src.width * s.zoom; out.height = src.height * s.zoom;
+  const g = out.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(src, 0, 0, out.width, out.height);
+}
+
+const side = $('side');
+const change = () => { save(KEY, s); draw(); autosave(); };
+const b = bind(s, D, change);
+sliders(side, 'ground showing through', [
+  ['fill', 'flat face', 0, 1, 0.01, 'How much of the ground shows through the flat face of each shard. 1 shows only the ground. 0 shows only the glass colour.'],
+  ['edge', 'lit edge', 0, 1, 0.01, 'How much of the ground shows through the lit edge of each shard. 1 shows only the ground. 0 shows only the edge colour.'],
+  ['dark', 'shadow edge', 0, 1, 0.01, 'How much of the ground shows through the shaded edge of each shard. 1 shows only the ground. 0 shows only the shadow colour.'],
+  ['glare', 'glint', 0, 1, 0.01, 'How much of the ground shows through the bright glints. 1 shows only the ground. 0 keeps the glint at full brightness.'],
+], b);
+side.append(el('div', { className: 'group', textContent: 'view' }));
+zoom(side, b);
+resetAll(side, b);
+const autosave = autosaver(side, 'glass-ground', () => s);
+draw(); autosave();
+</script>
+</body>
+</html>

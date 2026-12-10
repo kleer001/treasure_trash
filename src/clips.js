@@ -1,11 +1,13 @@
 // The clips that play over a move in the pixel art: a container's dump, a bag's tear, a pane's
-// shatter and the water a thing stirs on its way into the water. A clip starts when the rules report
+// shatter, the water a thing stirs on its way into the water, a cabinet's drawer, and a soak. A clip starts when the rules report
 // its step, takes the sprites it draws so they wait under it, and ends when its drawing does. Nothing here touches the
 // page: the sprite set, the stage, the clock and the frame length come in at the boundary.
-import { BAG, TRASH, PANE, DIRS, inGrid, cell, restsOn, isGlass } from './rules.js';
-import { shedOf, dressPiles } from './stage.js';
+import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, isGlass, cabinetFace, isCabinetOpen } from './rules.js';
+import { shedOf, dressPiles, liquidOf } from './stage.js';
+import { SOAK, soakAt } from './art/soaked.js';
 import { moveStart } from './art/press.js';
 import { onTwos } from './art/timing.js';
+import { DRAWER, keyAt, drawerEnd } from './art/cabinet.js';
 import { PIXEL_CELL } from './pixel.js';
 
 const RIP_BAND = { pile: 0.02, shadow: 0.0205, air: 0.021, bag: 0.04, pane: 0.04 };
@@ -21,12 +23,13 @@ const ripFoot = ({ kind, foot }) => {
  * the drawings count it, and `frame` the length of one 60 Hz frame in ms.
  */
 export function createClips({ pixel, art, stage, clock, since, frame }) {
-  let dumps = [], rips = [], breaks = [], floats = [];
+  let dumps = [], rips = [], breaks = [], floats = [], drawers = [], soaks = [];
   const sprites = () => stage().sprites;
 
   const dumpAt = d => Math.round(since(d.t0) / frame);
   const breakAt = b => Math.round(since(b.t0) / frame);
   const wadeAt = fl => Math.round(since(fl.t0) / frame);
+  const drawerAt = d => Math.round(since(d.t0) / frame);
   const ripAt = r => { const g = Math.floor(since(r.t0) / frame); return onTwos(g) - r.move; };
   const dumpLive = d => since(d.t0) < d.end * frame && sprites().includes(d.container)
     && d.container.tx === d.at[0] && d.container.ty === d.at[1];
@@ -34,6 +37,11 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     && (!r.piles || r.piles.every((sp, i) => sprites().includes(sp) && sp.tx === r.cells[i][0] && sp.ty === r.cells[i][1]));
   const floatLive = fl => wadeAt(fl) < fl.tin + art.wadeEnd && sprites().includes(fl.sp)
     && fl.sp.tx === fl.at[0] && fl.sp.ty === fl.at[1];
+  const drawerLive = d => drawerAt(d) < d.end && sprites().includes(d.sp) && d.sp.tx === d.rest[0] && d.sp.ty === d.rest[1];
+  const soakOn = s => soakAt(s.len, Math.round(since(s.t0) / frame));
+  // A sheet's soak outlives its sprite, which the cell takes over. A sponge's ends when it moves on.
+  const soakLive = s => since(s.t0) < s.len * frame
+    && (s.of === 'cardboard' || (sprites().includes(s.sp) && s.sp.tx === s.at[0] && s.sp.ty === s.at[1]));
 
   // The clip draws what the container shed as well, so that sprite waits under it.
   function noteDump(step, frames) {
@@ -52,14 +60,22 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     }
   }
 
-  // The clip draws the pane and the glass it breaks into, and lays their ground while it plays.
-  function noteBreak(step, after) {
-    const gone = step.gone.find(g => g.o === PANE), out = gone && step.spawned.find(e => e.from);
-    if (!out || !isGlass(cell(after, ...out.cells[0]))) return;
-    const [fx, fy] = gone.cells[0], [tx, ty] = out.cells[0];
-    const dir = Object.keys(DIRS).find(d => DIRS[d][0] === tx - fx && DIRS[d][1] === ty - fy);
-    breaks.push({ pane: sprites().find(sp => sp.handle === gone.handle), at: [tx, ty], t0: clock(),
-      ...art.shatter({ dir, from: [fx, fy], to: [tx, ty], has: (x, y) => inGrid(after, x, y) && isGlass(cell(after, x, y)) }) });
+  // Whether a thing the step moves comes to rest on cell (x, y).
+  const arrivesAt = (step, [x, y]) => step.moved.some(m => m.cells.some(([cx, cy]) => cx + m.dx === x && cy + m.dy === y));
+
+  // The clip draws the pane and the glass it breaks into, and lays their ground while it plays. A
+  // pane broken by a thing that travels into it waits for it to arrive, at the end of the beat of `frames`.
+  function noteBreak(step, after, frames) {
+    for (const gone of step.gone.filter(g => g.o === PANE)) {
+      const [fx, fy] = gone.cells[0];
+      const out = step.spawned.find(e => e.blow && e.from[0] === fx && e.from[1] === fy);
+      if (!out || !isGlass(cell(after, ...out.cells[0]))) continue;
+      const [tx, ty] = out.cells[0], [bx, by] = out.blow;
+      const dir = Object.keys(DIRS).find(d => DIRS[d][0] === bx && DIRS[d][1] === by);
+      breaks.push({ pane: sprites().find(sp => sp.handle === gone.handle), at: [tx, ty],
+        t0: clock() + (arrivesAt(step, [fx - bx, fy - by]) ? frames * frame : 0),
+        ...art.shatter({ dir, from: [fx, fy], to: [tx, ty], has: (x, y) => inGrid(after, x, y) && isGlass(cell(after, x, y)) }) });
+    }
   }
 
   function noteFloat(step, after, frames) {
@@ -70,6 +86,42 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       const thing = sprites().find(sp => sp.kind === m.o && sp.tx === x && sp.ty === y);
       if (thing) floats.push({ sp: thing, at: [x, y], t0: clock(), tin: frames, path: [] });
     }
+  }
+
+  // The clip draws the cabinet a step opens or shuts, and hides the drawings the step swaps for it.
+  // A shut that moves the cabinet slides it on as the drawer goes in. An opening by a thing that
+  // travels to rest against the back waits for it to arrive, at the end of the beat of `frames`.
+  function noteDrawer(step, frames) {
+    const e = step.spawned.find(e => cabinetFace(e.o));
+    const sp = e && sprites().find(s => s.handle === e.handle && !s.spent);
+    if (!sp) return;
+    const face = cabinetFace(e.o), f = DIRS[face], open = isCabinetOpen(e.o);
+    const hide = step.gone.filter(g => cabinetFace(g.o)).map(g => sprites().find(s => s.handle === g.handle && s !== sp));
+    const slides = !open && step.moved.some(m => cabinetFace(m.o) && (m.dx || m.dy));
+    const at = open ? step.gone.find(g => cabinetFace(g.o)).cells[0] : e.cells[0];
+    const knocked = open && arrivesAt(step, [at[0] - f[0], at[1] - f[1]]);
+    drawers.push({ sp, hide, face, way: open ? 'open' : 'shut', rest: [sp.tx, sp.ty], at, slide: slides ? f : [0, 0],
+      shove: open || slides ? f : [-f[0], -f[1]], t0: clock() + (knocked ? frames * frame : 0),
+      end: drawerEnd(DRAWER, open ? 'open' : 'shut') });
+  }
+
+  // A sheet soaks from the start of its move and a sponge from when it lands, at the end of the beat of `frames`.
+  function noteSoak(step, after, frames) {
+    for (const sp of sprites().filter(s => s.covers && s.covering && !soaks.some(k => k.sp === s)))
+      soaks.push({ of: 'cardboard', sp, at: [sp.tx, sp.ty], under: sp.under, t0: clock(), len: SOAK.cardboard });
+    for (const m of step.moved.filter(m => m.o === SPONGE)) {
+      const [x, y] = restsOn(m), sp = sprites().find(s => s.kind === SPONGE && s.tx === x && s.ty === y);
+      const kind = sp?.soaking;
+      if (!kind) continue;
+      soaks.push({ of: 'sponge', sp, at: [x, y], kind, already: sp.soaked === kind, drains: liquidOf(cell(after, x, y)) !== kind,
+        has: (a, b) => (a === x && b === y) || (inGrid(after, a, b) && liquidOf(cell(after, a, b)) === kind),
+        t0: clock() + frames * frame, len: SOAK.sponge });
+    }
+  }
+
+  function drawDrawer(d) {
+    const g = drawerAt(d), k = DRAWER[d.way], out = keyAt(k.out, g), j = keyAt(k.jolt, g) / PIXEL_CELL;
+    art.cabinet(d.at[0] - d.slide[0] * out + d.shove[0] * j, d.at[1] - d.slide[1] * out + d.shove[1] * j, d.face, out);
   }
 
   // The water reads the thing's whole way in, so each frame keeps where the stage drew it. A frame
@@ -102,8 +154,10 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     note(step, after, frames) {
       if (!pixel) return;
       noteDump(step, frames);
-      noteBreak(step, after);
+      noteBreak(step, after, frames);
       noteFloat(step, after, frames);
+      noteDrawer(step, frames);
+      noteSoak(step, after, frames);
       landRip(step);
     },
 
@@ -116,24 +170,36 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
         piles: null, clip: art.rip({ dir, bag: gone.cells[0], seed: bag.seed, cells }) });
     },
 
-    reset() { dumps = []; rips = []; breaks = []; floats = []; },
+    reset() { dumps = []; rips = []; breaks = []; floats = []; drawers = []; soaks = []; },
 
     prune() {
       dumps = dumps.filter(dumpLive);
       rips = rips.filter(ripLive);
       breaks = breaks.filter(b => breakAt(b) < b.end);
       floats = floats.filter(floatLive);
+      drawers = drawers.filter(drawerLive);
+      soaks = soaks.filter(soakLive);
     },
 
     /** Read after `prune`. Until then a finished clip still counts as live. */
-    anyLive: () => !!(dumps.length || rips.length || breaks.length || floats.length),
+    anyLive: () => !!(dumps.length || rips.length || breaks.length || floats.length || drawers.length || soaks.length),
 
     /** A thunk that draws the ground a live clip lays on cell (x, y), or null when none does. */
     groundOn(x, y) {
       const pour = dumps.find(d => d.ground && d.shedTo[0] === x && d.shedTo[1] === y);
       if (pour) return () => pour.ground(dumpAt(pour));
       const broke = breaks.find(b => b.at[0] === x && b.at[1] === y);
-      return broke ? () => broke.ground(breakAt(broke)) : null;
+      if (broke) return () => broke.ground(breakAt(broke));
+      const s = soaks.find(s => s.at[0] === x && s.at[1] === y && since(s.t0) >= 0
+        && (s.of === 'cardboard' ? !sprites().includes(s.sp) : s.drains));
+      if (!s) return null;
+      return s.of === 'cardboard' ? () => art.covered(x, y, s.under, soakOn(s)) : () => art.drain(x, y, s.kind, soakOn(s), s.has);
+    },
+
+    /** How far `sp`'s soak has gone, 0 to 1: 1 when it has none under way. */
+    soakOf(sp) {
+      const s = soaks.find(s => s.sp === sp);
+      return s && !s.already ? soakOn(s) : 1;
     },
 
     /** Whether a live clip draws `sp`'s own sprite: a torn bag, its piles or a broken pane. */
@@ -147,6 +213,8 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       if (dump) { dump.draw(dumpAt(dump)); return true; }
       const fl = floats.find(fl => fl.sp === sp);
       if (fl) { wade(fl, own); return true; }
+      const dr = drawers.find(d => d.sp === sp || d.hide.includes(sp));
+      if (dr) { if (dr.sp === sp) drawDrawer(dr); return true; }
       return false;
     },
 

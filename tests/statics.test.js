@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { BARROW } from '../src/art/barrow.js';
 import { SPONGE } from '../src/art/sponge.js';
 import { CARDBOARD } from '../src/art/cardboard.js';
-import { soakedCardboard } from '../src/art/soaked.js';
+import { soakedCardboard, soakedSponge, SOAKED_LOOK } from '../src/art/soaked.js';
 import { GRATE } from '../src/art/grate.js';
 import { ONEWAY } from '../src/art/oneway.js';
 import { TYRE } from '../src/art/tyre.js';
@@ -70,4 +70,12 @@ test('an open cabinet keeps the rows above its drawer', () => {
 
 test('a drawer too short for its box is refused', () => {
   for (const outD of [0, 6, 12]) assert.throws(() => cabinetViews({ ...CABINET_LOOK, outD }), /drawer/, `outD ${outD}`);
+});
+
+test('a sponge soaked 0 is the dry sponge, and soaked 1 is its soaked look', () => {
+  const key = d => d.px.map(p => p.join()).sort();
+  for (const kind of Object.keys(SOAKED_LOOK.sponge)) {
+    assert.deepEqual(key(soakedSponge(kind, undefined, undefined, 0)), key(SPONGE), `${kind} at 0`);
+    assert.deepEqual(key(soakedSponge(kind, undefined, undefined, 1)), key(soakedSponge(kind)), `${kind} at 1`);
+  }
 });

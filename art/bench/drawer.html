@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cabinet drawer</title>
+<link rel="stylesheet" href="trash/knobs.css">
+<style>
+  :root { --key: #0aa2bd; --sel: #e6591f; --head: #e6591f; --line: #d6d3cc; }
+  .stage { display: grid; gap: 0; }
+  .lane { position: relative; height: 72px; margin-left: 56px; border: 1px solid var(--line); border-top: 0; background: #fff; user-select: none; touch-action: none; }
+  .lane.first { border-top: 1px solid var(--line); }
+  .lane .name { position: absolute; left: -56px; width: 50px; top: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; font-size: 12px; color: #6b6b66; }
+  .lane svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .lane .key { position: absolute; width: 10px; height: 10px; margin: -6px 0 0 -6px; border: 1px solid var(--key); border-radius: 50%; background: #fff; cursor: grab; box-shadow: 0 1px 2px rgba(0,0,0,.25); z-index: 2; }
+  .lane .key.sel { border-color: var(--sel); background: var(--sel); }
+  .lane .tag { position: absolute; top: 2px; transform: translateX(-50%); font-size: 10px; color: #6b6b66; pointer-events: none; }
+  .lane .mark { position: absolute; top: 0; bottom: 0; width: 1px; background: #b9b4ab; }
+  .lane .r { position: absolute; top: 2px; right: 2px; z-index: 4; }
+  .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--head); pointer-events: none; z-index: 3; }
+  .transport { display: flex; gap: 6px; align-items: center; margin: 8px 0 14px 56px; }
+  .transport input[type=range] { flex: 1; }
+  .transport input[type=number] { width: 64px; font: inherit; }
+  .gap { height: 14px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="view"></canvas>
+  <div class="gap"></div>
+  <div id="lanes"></div>
+  <div class="transport">
+    <button id="toStart">⏮</button><button id="back">◀</button><button id="stop">■</button><button id="fwd">▶</button><button id="toEnd">⏭</button>
+    <input type="range" id="scrub" min="0" step="1"><input type="number" id="frame" min="0" step="1"><span id="of" class="status"></span>
+  </div>
+</div>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { CAN_EMPTY, TIRE_H, TIRE_V, OCCUPANTS } from '../../src/rules.js';
+import { drawOccupant } from '../../src/sprites.js';
+import { press, segAt, moveStart } from '../../src/art/press.js';
+import { rollEase, CELL_MS } from '../../src/stage.js';
+import { onTwos } from '../../src/art/timing.js';
+import { DRAWER, EASES, keyAt, drawerEnd } from '../../src/art/cabinet.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, resetButton, resetAll, zoom, autosaver } from './trash/knobs.js';
+
+const KEY = 'trash-drawer', $ = id => document.getElementById(id);
+const D = { keys: structuredClone(DRAWER), way: 'shove', face: 'd', zoom: 4 }, s = load(KEY, D);
+const STEP = { d: [0, 1], u: [0, -1], r: [1, 0], l: [-1, 0] }, BACK = { d: 'u', u: 'd', l: 'r', r: 'l' };
+const ARROW = { u: '↑', d: '↓', l: '←', r: '→' };
+const CELL_FRAMES = Math.round(CELL_MS * 60 / 1000), ROLL = 2;
+const WAYS = {
+  shove: { label: 'shoved open', keys: 'open' },
+  hit: { label: 'knocked open', keys: 'open' },
+  drawer: { label: 'drawer pushed in', keys: 'shut' },
+  body: { label: 'cabinet pushed on', keys: 'shut' },
+};
+const GRID = ['#########', '#@------#', '#-------#', '#-------#', '#-------#', '#-------#', '#-------#', '#------E#', '#########'];
+const B = [4, 4];
+
+const art = await loadPixelArt(new URL('../../src/art/', import.meta.url));
+const src = document.createElement('canvas');
+src.width = GRID[0].length * C; src.height = GRID.length * C;
+const S = createPixelSprites({ ctx: src.getContext('2d'), art });
+S.setBoard(toState({ id: 'drawer', grid: GRID }));
+
+const at = (cell, k, n = 1) => [cell[0] + STEP[k][0] * n, cell[1] + STEP[k][1] * n];
+const keysOf = () => s.keys[WAYS[s.way].keys];
+/** Frame 0 of the drawer's keys, counted on the clip: the raccoon's slam, or the tyre coming to rest. */
+const SLAM = moveStart(press('push', 'd', { lead: false }));
+const start = () => (s.way === 'hit' ? ROLL * CELL_FRAMES : SLAM);
+const len = () => start() + Math.max(drawerEnd(s.keys, WAYS[s.way].keys), CELL_FRAMES) + 12;
+
+/** What stands where at frame `f`: `things`, `[x, y, draw]` for each, `x, y` in cells; and `over`, the raccoon's
+ *  parts that go in front of what he pushes. */
+function scene(f) {
+  const k = keysOf(), g = f - start(), out = keyAt(k.out, g), f0 = s.face, [vx, vy] = STEP[f0];
+  const dir = s.way === 'drawer' ? BACK[f0] : f0, [sx, sy] = STEP[dir];
+  const jolt = keyAt(k.jolt, g) / C, cab = s.way === 'body' ? 1 - out : 0;
+  const cx = B[0] + vx * cab + sx * jolt, cy = B[1] + vy * cab + sy * jolt;
+  const things = [[cx, cy, () => S.cabinet(cx, cy, f0, out)]];
+  const seg = segAt(press('push', dir, { lead: false }), f);
+  let over = () => {};
+  const presser = ([x, y], stay) => {
+    things.push([x, y, () => S.pressing(seg, dir, x, y, { stay })]);
+    over = () => S.pressing(seg, dir, x, y, { stay, over: true });
+  };
+  if (s.way === 'shove') presser(at(B, BACK[f0]), true);
+  if (s.way === 'drawer') presser(at(B, f0, 2), false);
+  if (s.way === 'body') {
+    presser(at(B, BACK[f0]), false);
+    const [x, y] = at(B, f0, 2);
+    things.push([x, y, () => drawOccupant(S, OCCUPANTS, CAN_EMPTY, x, y, { seed: 3 })]);
+  }
+  if (s.way === 'hit') {
+    const u = Math.min(1, Math.max(0, f / start())), [x0, y0] = at(B, BACK[f0], ROLL + 1);
+    const tyre = vx ? TIRE_H : TIRE_V, d = rollEase(u, ROLL) * ROLL, x = x0 + vx * d, y = y0 + vy * d;
+    things.push([x, y, () => drawOccupant(S, OCCUPANTS, tyre, x, y, { seed: 1 })]);
+  }
+  return { things, over };
+}
+
+function draw() {
+  GRID.forEach((row, y) => [...row].forEach((g, x) => (g === '#' ? S.wall(x, y) : S.floor(x, y))));
+  const t = onTwos(frame);
+  const { things, over } = scene(t);
+  for (const [, , put] of things.sort((a, b) => a[1] - b[1])) put();
+  over();
+  const out = $('view');
+  out.width = src.width * s.zoom; out.height = src.height * s.zoom;
+  const o = out.getContext('2d');
+  o.imageSmoothingEnabled = false;
+  o.drawImage(src, 0, 0, out.width, out.height);
+  $('scrub').max = len() - 1; $('scrub').value = frame; $('frame').value = frame; $('of').textContent = `of ${len() - 1}`;
+  for (const h of heads) h.style.left = `${frame / (len() - 1) * W()}px`;
+}
+
+// ---- curve lanes ----
+const RANGE = { out: [-0.25, 1.25], jolt: [-3, 3] };
+const W = () => Math.max(560, $('view').width) - 56;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+let frame = 0, sel = null;
+const heads = [];
+
+/** Sorts `keys` by frame and gives each key after the first an ease. */
+function tidy(keys) {
+  keys.sort((a, b) => a[0] - b[0]);
+  keys[0].length = 2;
+  for (const q of keys.slice(1)) q[2] ??= 'smooth';
+}
+
+/** One lane: the keys of curve `name` of the current way, its frame 0 at clip frame `start()`. */
+function lane(root, name, first) {
+  const n = len(), off = start(), box = el('div', { className: `lane${first ? ' first' : ''}` });
+  box.style.width = `${W()}px`;
+  const [lo, hi] = RANGE[name], H = 72, pad = 8, keys = keysOf()[name], way = WAYS[s.way].keys;
+  const X = f => (f + off) / (n - 1) * W(), Y = v => H - pad - (v - lo) / (hi - lo) * (H - 2 * pad);
+  const frameAt = (e, r) => Math.round((e.clientX - r.left) / W() * (n - 1)) - off;
+  const valueAt = (e, r) => Math.round(clamp(lo + (H - pad - (e.clientY - r.top)) / (H - 2 * pad) * (hi - lo), lo, hi) * 100) / 100;
+  const pts = [];
+  for (let f = -off; f <= n - 1 - off; f += 0.5) pts.push(`${X(f).toFixed(1)},${Y(keyAt(keys, f)).toFixed(1)}`);
+  const rest = name === 'out' ? [Y(0), Y(1)] : [Y(0)];
+  box.innerHTML = `<svg>${rest.map(y => `<line x1="0" x2="100%" y1="${y}" y2="${y}" stroke="#e4e1da"/>`).join('')}<polyline fill="none" stroke="#0aa2bd" stroke-width="1.5" points="${pts.join(' ')}"/></svg>`;
+  box.append(el('div', { className: 'name', textContent: name }));
+  const moveEnd = X(CELL_FRAMES);
+  box.append(el('div', { className: 'mark', style: `left:${moveEnd}px` }), el('div', { className: 'tag', textContent: '1 cell', style: `left:${moveEnd}px` }));
+  const reset = resetButton(() => { s.keys[way][name] = structuredClone(D.keys[way][name]); sel = null; change(); }, () => keys, D.keys[way][name]);
+  reset.onpointerdown = e => e.stopPropagation();
+  box.append(reset);
+  keys.forEach((key, i) => {
+    const k = el('div', { className: `key${sel?.[0] === name && sel[1] === i ? ' sel' : ''}`, title: `frame ${key[0]}, ${key[1]}${key[2] ? `, ${key[2]}` : ''}` });
+    k.style.left = `${X(key[0])}px`; k.style.top = `${Y(key[1])}px`;
+    k.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation(); setPlay(0);
+      const r = box.getBoundingClientRect();
+      const move = ev => {
+        key[0] = frameAt(ev, r); key[1] = valueAt(ev, r); tidy(keys);
+        sel = [name, keys.indexOf(key)]; lanes(); keyRow(); draw();
+      };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); change(); };
+      sel = [name, i]; addEventListener('pointermove', move); addEventListener('pointerup', up); lanes(); keyRow();
+    };
+    k.oncontextmenu = e => { e.preventDefault(); if (keys.length > 2) { keys.splice(keys.indexOf(key), 1); tidy(keys); sel = null; change(); } };
+    box.append(k);
+  });
+  box.ondblclick = e => {
+    const r = box.getBoundingClientRect(), f = frameAt(e, r);
+    keys.push([f, valueAt(e, r), 'smooth']); tidy(keys);
+    sel = [name, keys.findIndex(q => q[0] === f)]; change();
+  };
+  box.onpointerdown = e => { setPlay(0); scrubTo(e, box); };
+  box.append(heads[heads.push(el('div', { className: 'head' })) - 1]);
+  root.append(box);
+}
+
+function scrubTo(e, box) {
+  const r = box.getBoundingClientRect(), n = len();
+  const to = ev => { frame = clamp(Math.round((ev.clientX - r.left) / W() * (n - 1)), 0, n - 1); draw(); };
+  const up = () => { removeEventListener('pointermove', to); removeEventListener('pointerup', up); };
+  to(e); addEventListener('pointermove', to); addEventListener('pointerup', up);
+}
+
+function lanes() {
+  const root = $('lanes');
+  root.innerHTML = ''; heads.length = 0;
+  lane(root, 'out', true);
+  lane(root, 'jolt', false);
+}
+
+// ---- transport ----
+let playDir = 0, last = 0;
+function setPlay(d) { playDir = d; if (d) { last = performance.now(); requestAnimationFrame(tick); } }
+function tick(now) {
+  if (!playDir) return;
+  const n = Math.floor((now - last) / (1000 / 60));
+  if (n > 0) {
+    last += n * 1000 / 60; frame += playDir * n;
+    if (frame <= 0 || frame >= len() - 1) { frame = clamp(frame, 0, len() - 1); playDir = 0; }
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+$('fwd').onclick = () => { if (frame >= len() - 1) frame = 0; setPlay(1); };
+$('back').onclick = () => { if (frame <= 0) frame = len() - 1; setPlay(-1); };
+$('stop').onclick = () => setPlay(0);
+$('toStart').onclick = () => { setPlay(0); frame = 0; draw(); };
+$('toEnd').onclick = () => { setPlay(0); frame = len() - 1; draw(); };
+$('scrub').oninput = () => { setPlay(0); frame = Number($('scrub').value); draw(); };
+$('frame').onchange = () => { setPlay(0); frame = clamp(Math.round(Number($('frame').value)), 0, len() - 1); draw(); };
+addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea, select')) return;
+  if (e.key === 'ArrowRight') { setPlay(0); frame = Math.min(len() - 1, frame + 1); draw(); }
+  if (e.key === 'ArrowLeft') { setPlay(0); frame = Math.max(0, frame - 1); draw(); }
+  if (e.key === ' ') { e.preventDefault(); playDir ? setPlay(0) : $('fwd').click(); }
+});
+
+// ---- controls ----
+const side = $('side');
+const change = () => { save(KEY, s); frame = Math.min(frame, len() - 1); lanes(); keyRow(); draw(); autosave(); };
+const b = bind(s, D, change);
+b.resets.push(() => { s.keys = structuredClone(D.keys); sel = null; });
+const choice = (title, key, options) => {
+  const buttons = Object.entries(options).map(([v, label]) => el('button', { textContent: label, onclick: () => { s[key] = v; sel = null; mark(); change(); } }));
+  const mark = () => buttons.forEach((x, i) => x.setAttribute('aria-pressed', Object.keys(options)[i] === s[key]));
+  mark();
+  b.marks.push(mark);
+  side.append(el('div', { className: 'pick' }, [el('span', { textContent: title }), ...buttons]));
+};
+side.append(el('div', { className: 'group', textContent: 'move' }));
+choice('way', 'way', Object.fromEntries(Object.entries(WAYS).map(([k, w]) => [k, w.label])));
+choice('drawer faces', 'face', ARROW);
+side.append(el('div', { className: 'group', textContent: 'selected key' }));
+const keyBox = el('div', { className: 'side' });
+side.append(keyBox);
+const TIPS = {
+  frame: 'When the key happens, in 60 Hz frames after the blow. Lower moves the key earlier.',
+  out: 'How far out the drawer is. 1 is fully out and 0 is shut. Past 1 or under 0 the drawer runs past a stop.',
+  jolt: 'How far the cabinet is knocked along the shove, in px. 0 is at rest.',
+};
+/** A slider and a number box for `key[i]`, from `lo` to `hi` in steps of `step`. */
+function keySlider(label, key, i, lo, hi, step, tip) {
+  const range = el('input', { type: 'range', min: lo, max: hi, step }), num = el('input', { type: 'number', min: lo, max: hi, step });
+  range.value = num.value = key[i];
+  const set = v => { key[i] = v; tidy(keysOf()[sel[0]]); sel[1] = keysOf()[sel[0]].indexOf(key); change(); };
+  range.oninput = () => set(Number(range.value));
+  num.onchange = () => set(Math.round(Number(num.value) / step) * step);
+  return el('label', { className: 'knob', title: tip }, [label, range, num, el('span')]);
+}
+function keyRow() {
+  const keys = sel && keysOf()[sel[0]], key = keys?.[sel[1]];
+  if (!key) { keyBox.replaceChildren(el('div', { className: 'pick' }, [el('span', { textContent: 'no key' })])); return; }
+  const [lo, hi] = RANGE[sel[0]];
+  const rows = [keySlider('frame', key, 0, -10, 40, 1, TIPS.frame), keySlider(sel[0], key, 1, lo, hi, 0.01, TIPS[sel[0]])];
+  if (sel[1] > 0) {
+    const ease = el('div', { className: 'pick' }, [el('span', { textContent: 'ease into the key' })]);
+    for (const name of Object.keys(EASES)) {
+      const btn = el('button', { textContent: name, onclick: () => { key[2] = name; change(); } });
+      btn.setAttribute('aria-pressed', key[2] === name);
+      ease.append(btn);
+    }
+    rows.push(ease);
+  }
+  keyBox.replaceChildren(...rows);
+}
+side.append(el('div', { className: 'group', textContent: 'view' }));
+zoom(side, b);
+resetAll(side, b);
+const autosave = autosaver(side, 'drawer', () => s);
+lanes(); keyRow(); draw(); lanes(); draw(); autosave();
+</script>
+</body>
+</html>

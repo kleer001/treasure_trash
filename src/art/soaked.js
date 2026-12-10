@@ -4,6 +4,15 @@ import { mulberry32 } from '../rng.js';
 import { CARDBOARD_ROWS, CARDBOARD_PALETTE } from './cardboard.js';
 import { SPONGE_LOOK, SPONGE_PALETTE, spongeRows } from './sponge.js';
 import { cellKey, mixHex, soakMarks } from './spread.js';
+import { C } from './flight.js';
+import { LOOKS, slickCell, reachOf, cutRound } from './slick.js';
+import { PUDDLE } from './water.js';
+
+/** How many 60 Hz frames each soak takes: the sheet's from the start of its move, the sponge's from
+ *  when it lands. */
+export const SOAK = { cardboard: 45, sponge: 30 };
+/** How far a soak of `len` frames has gone `f` frames from its start, 0 to 1. */
+export const soakAt = (len, f) => Math.min(1, Math.max(0, f / len));
 
 const MARKS = { soak: 1, edge: '#000000', edgeAmt: 0, count: 0, rmin: 1, rmax: 2, blot: '#000000', blotAmt: 0, ring: 0, specks: 0, speck: '#ffffff' };
 export const SOAKED_LOOK = {
@@ -51,9 +60,9 @@ function marked(rows, palette, L, { ooze = false, coat = false, k = 1 }) {
     if (specks.has(cellKey(x, y))) c = mixHex(c, L.speck, k);
     out.set(cellKey(x, y), [x, y, c]);
   }
-  if (coat) for (let x = 0; x < w; x++) for (let up = 0; up < tar[x]; up++) {
+  if (coat) for (let x = 0; x < w; x++) for (let up = 0, top = Math.round(k * tar[x]); up < top; up++) {
     const y = h - 1 - up;
-    if (out.has(cellKey(x, y))) out.set(cellKey(x, y), [x, y, up === tar[x] - 1 ? L.coatLit : L.coatColour]);
+    if (out.has(cellKey(x, y))) out.set(cellKey(x, y), [x, y, up === top - 1 ? L.coatLit : L.coatColour]);
   }
   if (ooze && k > 0) for (let n = 0; n < Math.round(L.ooze); n++) {
     const edge = [...out.values()].filter(([x, y]) => rows[y][x] === 'k');
@@ -70,6 +79,19 @@ function marked(rows, palette, L, { ooze = false, coat = false, k = 1 }) {
 /** Returns the sheet, one cell from its top-left corner, marked for `kind`: water, tar or grease. `k` is
  *  how far it has soaked, 0 to 1. */
 export const soakedCardboard = (kind, look = SOAKED_LOOK.cardboard[kind], k = 1) => marked(CARDBOARD_ROWS, CARDBOARD_PALETTE, look, { ooze: true, k });
-/** Returns the sponge at `size`, its bottom row on the ground, marked for `kind`. */
-export const soakedSponge = (kind, look = SOAKED_LOOK.sponge[kind], size = SPONGE_LOOK) =>
-  ({ ...marked(spongeRows(size), SPONGE_PALETTE, look, { coat: true }), dx: size.dx, dy: size.dy });
+/** Returns the sponge at `size`, its bottom row on the ground, marked for `kind`. `k` is how far it has
+ *  soaked, 0 to 1. */
+export const soakedSponge = (kind, look = SOAKED_LOOK.sponge[kind], size = SPONGE_LOOK, k = 1) =>
+  ({ ...marked(spongeRows(size), SPONGE_PALETTE, look, { coat: true, k }), dx: size.dx, dy: size.dy });
+
+const DRAINS = { water: PUDDLE, grease: LOOKS.grease };
+/** Returns the board px of the `kind` slick on cell (cx, cy) with `k` of it gone into the sponge that
+ *  stands there, 0 to 1. `has(x, y)` says whether a cell holds the same slick. */
+export function drained(kind, cx, cy, has, k) {
+  const all = slickCell(cx, cy, has, DRAINS[kind]).map(([x, y, c]) => [cx * C + x, cy * C + y, c]);
+  const at = [cx * C + C / 2, cy * C + C - 1 + SPONGE_LOOK.dy - SPONGE_LOOK.h / 2];
+  // What is left at the end lies under the sponge, so the water seen round it drains for the whole soak.
+  const hid = Math.min(SPONGE_LOOK.w, SPONGE_LOOK.h) / 2;
+  return cutRound(all, at, hid + (reachOf(all, at) - hid) * (1 - k), DRAINS[kind].edge,
+    (x, y) => Math.floor(x / C) === cx && Math.floor(y / C) === cy);
+}

@@ -43,16 +43,16 @@ export function resetAll(root, b) {
 }
 
 /** Appends to `root` a line titled `title`, unless `title` is null, then a slider for each
- *  `[key, label, min, max, step]` of `rows`, bound by `b` to `s[key]`. */
+ *  `[key, label, min, max, step, tip]` of `rows`, bound by `b` to `s[key]`. `tip` is its rollover text. */
 export function sliders(root, title, rows, b) {
   if (title !== null) root.append(el('div', { className: 'group', textContent: title }));
-  for (const [key, label, min, max, step] of rows) {
+  for (const [key, label, min, max, step, tip = ''] of rows) {
     const range = el('input', { type: 'range', min, max, step }), num = el('input', { type: 'number', min, max, step });
     const show = () => { range.value = num.value = b.s[key]; };
     range.oninput = () => { b.s[key] = Number(range.value); num.value = range.value; b.change(); };
     num.onchange = () => { b.s[key] = Math.round(Number(num.value) / step) * step; show(); b.change(); };
     show();
-    root.append(el('label', { className: 'knob' }, [label, range, num, resetOf(b, key, show)]));
+    root.append(el('label', { className: 'knob', title: tip }, [label, range, num, resetOf(b, key, show)]));
   }
 }
 

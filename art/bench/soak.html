@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Soak</title>
+<link rel="stylesheet" href="trash/knobs.css">
+<style>
+  .stage { display: grid; gap: 8px; }
+  .transport { display: flex; gap: 6px; align-items: center; }
+  .transport input[type=range] { flex: 1; }
+  .transport input[type=number] { width: 64px; font: inherit; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="view"></canvas>
+  <div class="transport">
+    <button id="play">▶</button>
+    <input type="range" id="scrub" min="0" step="1"><input type="number" id="frame" min="0" step="1"><span id="of" class="status"></span>
+  </div>
+</div>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { OCCUPANTS, CARDBOARD, SPONGE } from '../../src/rules.js';
+import { drawOccupant } from '../../src/sprites.js';
+import { press, segAt, moveStart, moveStop, travelAt } from '../../src/art/press.js';
+import { onTwos } from '../../src/art/timing.js';
+import { SOAK, soakAt } from '../../src/art/soaked.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, sliders, resetAll, zoom, autosaver } from './trash/knobs.js';
+
+const KEY = 'trash-soak', $ = id => document.getElementById(id);
+const D = { ...SOAK, zoom: 3 }, s = load(KEY, D);
+/** One row a case: what is shoved, and what lies on the cell it lands on. */
+const CASES = [['cardboard', 'water'], ['cardboard', 'tar'], ['sponge', 'water'], ['sponge', 'grease'], ['sponge', 'tar']];
+const MARK = { water: '~', tar: 'T', grease: '%' }, THING = { cardboard: CARDBOARD, sponge: SPONGE };
+const W = 6, rows = CASES.length + 2, SEGS = press('push', 'r', { lead: false });
+const SLAM = moveStart(SEGS), LAND = moveStop(SEGS);
+const grid = Array.from({ length: rows }, (_, y) => (y === 0 || y === rows - 1 ? '#'.repeat(W) : y === 1 ? '#@---E' : '#-----'));
+const mask = after => Array.from({ length: rows }, (_, y) => {
+  const c = CASES[y - 1];
+  if (!c) return '-'.repeat(W);
+  const [thing, wet] = c, left = after ? (thing === 'cardboard' ? '_' : wet === 'tar' ? 'T' : '-') : MARK[wet];
+  return `---${left}--`;
+});
+const BEFORE = toState({ id: 'soak', grid, water: mask(false) }), AFTER = toState({ id: 'soak', grid, water: mask(true) });
+
+const art = await loadPixelArt(new URL('../../src/art/', import.meta.url));
+const src = document.createElement('canvas');
+src.width = W * C; src.height = rows * C;
+const S = createPixelSprites({ ctx: src.getContext('2d'), art });
+const len = () => Math.max(SLAM + s.cardboard, LAND + s.sponge) + 20;
+
+function ground(x, y, wet) {
+  if (wet === 'water') S.water(x, y, false);
+  else if (wet === 'tar') S.tar(x, y);
+  else if (wet === 'grease') S.grease(x, y);
+  else S.floor(x, y);
+}
+
+function draw() {
+  const f = onTwos(frame), landed = f >= LAND, seg = segAt(SEGS, f), d = travelAt(SEGS, f);
+  S.setBoard(landed ? AFTER : BEFORE);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < W; x++) if (x === 0 || x === W - 1 || y === 0 || y === rows - 1) S.wall(x, y); else ground(x, y);
+  CASES.forEach(([thing, wet], i) => {
+    const y = i + 1, k = thing === 'cardboard' ? soakAt(s.cardboard, f - SLAM) : soakAt(s.sponge, f - LAND);
+    if (!landed) ground(3, y, wet);
+    else if (thing === 'cardboard') S.covered(3, y, wet, k);
+    else if (wet === 'tar') ground(3, y, wet);
+    else S.drain(3, y, wet, k, (a, b) => a === 3 && b === y);
+    if (thing === 'sponge' || !landed)
+      drawOccupant(S, OCCUPANTS, THING[thing], 2 + d, y, { soaked: landed || thing === 'cardboard' ? wet : null, soak: k });
+    S.pressing(seg, 'r', 1, y, { stay: false });
+    S.pressing(seg, 'r', 1, y, { stay: false, over: true });
+  });
+  const out = $('view');
+  out.width = src.width * s.zoom; out.height = src.height * s.zoom;
+  const g = out.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(src, 0, 0, out.width, out.height);
+  $('scrub').max = len() - 1; $('scrub').value = frame; $('frame').value = frame; $('of').textContent = `of ${len() - 1}`;
+}
+
+let frame = 0, playing = false, last = 0;
+function tick(now) {
+  if (!playing) return;
+  const n = Math.floor((now - last) / (1000 / 60));
+  if (n > 0) { last += n * 1000 / 60; frame = (frame + n) % len(); draw(); }
+  requestAnimationFrame(tick);
+}
+const setPlay = on => {
+  playing = on; $('play').textContent = on ? '■' : '▶';
+  if (on) { last = performance.now(); requestAnimationFrame(tick); }
+};
+$('play').onclick = () => setPlay(!playing);
+$('scrub').oninput = () => { setPlay(false); frame = Number($('scrub').value); draw(); };
+$('frame').onchange = () => { setPlay(false); frame = Math.max(0, Math.min(len() - 1, Math.round(Number($('frame').value)))); draw(); };
+
+const side = $('side');
+const change = () => { save(KEY, s); frame = Math.min(frame, len() - 1); draw(); autosave(); };
+const b = bind(s, D, change);
+sliders(side, 'soak lengths', [
+  ['cardboard', 'sheet', 1, 120, 1, 'Frames the cardboard sheet takes to darken, counted from the shove. There are 60 frames a second. A low value darkens it before it lands.'],
+  ['sponge', 'sponge', 1, 120, 1, 'Frames the sponge takes to soak up the puddle, counted from when it lands. There are 60 frames a second. A low value soaks it up at once.'],
+], b);
+side.append(el('div', { className: 'group', textContent: 'view' }));
+zoom(side, b);
+resetAll(side, b);
+const autosave = autosaver(side, 'soak', () => s);
+draw(); setPlay(true); autosave();
+</script>
+</body>
+</html>

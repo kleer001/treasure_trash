@@ -5,6 +5,7 @@ import { explain, OCCUPANTS, NONE, BAG, TRASH, CAN_FULL, CAN_EMPTY, BIN_EMPTY, J
 import { toState } from '../src/format.js';
 import { stageFrom, applyStep, settle, timeline, CELL_MS } from '../src/stage.js';
 import { createClips } from '../src/clips.js';
+import { SOAK } from '../src/art/soaked.js';
 import { createPixelSprites, PIXEL_CELL } from '../src/pixel.js';
 import { REST as REST_LOOK } from '../src/art/afloat.js';
 import { drawOccupant } from '../src/sprites.js';
@@ -132,7 +133,7 @@ const AT_REST = {
   wheelie: (S, x, y) => S.wheelie(x, y, true),
   tyre: (S, x, y) => S.tyre(x, y, true), 'tyre on its tread': (S, x, y) => S.tyre(x, y, false), chair: (S, x, y) => S.chair(x, y),
   broom: (S, x, y) => S.broom(x, y),
-  magnet: (S, x, y) => S.magnet(x, y, 'r'), cabinet: (S, x, y) => S.cabinet(x, y, 'u'), 'open cabinet': (S, x, y) => S.cabinet(x, y, 'r', true),
+  magnet: (S, x, y) => S.magnet(x, y, 'r'), cabinet: (S, x, y) => S.cabinet(x, y, 'u', 0), 'open cabinet': (S, x, y) => S.cabinet(x, y, 'r', 1),
   barrow: (S, x, y) => S.barrow(x, y, 'l'), couch: (S, x, y) => S.furniture([[x, y], [x + 1, y]]),
   'couch up the picture': (S, x, y) => S.furniture([[x, y], [x, y + 1]]),
   bicycle: (S, x, y) => S.bicycle([[x, y], [x + 1, y]]), 'bicycle up the picture': (S, x, y) => S.bicycle([[x, y], [x, y + 1]]),
@@ -214,4 +215,52 @@ test('each dump takes the one kind it sheds', () => {
   assert.doesNotThrow(() => SP.shedFor(JUG_EMPTY, { o: NONE, effect: 'pours' }));
   assert.doesNotThrow(() => SP.shedFor(WHEELIE_EMPTY, { o: BAG }));
   assert.throws(() => SP.shedFor(CAN_EMPTY, { o: TRASH }), /sheds 4\b/);
+});
+
+const soakClips = stage => {
+  const clock = { now: 0 }, F = 1000 / 60, calls = [];
+  const clips = createClips({ pixel: true, stage: () => stage, clock: () => clock.now * F, since: t0 => clock.now * F - t0, frame: F,
+    art: { ...art, covered: (...a) => calls.push(['covered', ...a]), drain: (...a) => calls.push(['drain', ...a.slice(0, 4)]) } });
+  return { clips, clock, calls };
+};
+
+test('a sheet soaks from the start of its move, and its cell carries the soak on once the sprite has settled', () => {
+  const state = room(['########', '#@d~--E#', '########']), stage = stageFrom(state, 1, null);
+  const { clips, clock, calls } = soakClips(stage);
+  const [it] = itemsOf(state, 'r');
+  applyStep(stage, it.step, it.racTo, it.board);
+  clips.note(it.step, it.next, 10);
+  const sp = stage.sprites.find(s => s.kind === CARDBOARD);
+  assert.equal(clips.soakOf(sp), 0);
+  clock.now = SOAK.cardboard / 3;
+  assert.equal(clips.soakOf(sp), 1 / 3);
+  assert.equal(clips.groundOn(3, 1), null);
+  settle(stage);
+  clips.groundOn(3, 1)();
+  assert.deepEqual(calls.at(-1), ['covered', 3, 1, 'water', 1 / 3]);
+  clock.now = SOAK.cardboard;
+  clips.prune();
+  assert.equal(clips.anyLive(), false);
+});
+
+test('a sponge soaks from when it lands, its puddle drains into it, and moving on ends both', () => {
+  const state = room(['#########', '#@s~---E#', '#########']), stage = stageFrom(state, 1, null);
+  const { clips, clock, calls } = soakClips(stage);
+  const [it] = itemsOf(state, 'r');
+  applyStep(stage, it.step, it.racTo, it.board);
+  clips.note(it.step, it.next, 10);
+  const sp = stage.sprites.find(s => s.kind === SPONGE);
+  clock.now = 5;
+  assert.equal(clips.soakOf(sp), 0);
+  assert.equal(clips.groundOn(3, 1), null);
+  settle(stage);
+  clock.now = 10 + SOAK.sponge / 2;
+  assert.equal(clips.soakOf(sp), 0.5);
+  clips.groundOn(3, 1)();
+  assert.deepEqual(calls.at(-1), ['drain', 3, 1, 'water', 0.5]);
+  const [on] = itemsOf(it.next, 'r');
+  applyStep(stage, on.step, on.racTo, on.board);
+  clips.prune();
+  assert.equal(clips.anyLive(), false);
+  assert.equal(clips.soakOf(sp), 1);
 });

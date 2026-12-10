@@ -93,18 +93,21 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
       else SP.raccoon(sp.x, sp.y, sp.heading);
     }
     else if(sp.kind === COUCH){
-      if(sp.o === BICYCLE) SP.bicycle(sp.cells, sp.x, sp.y);
-      else if(sp.o === RUG) SP.rug(sp.cells, sp.x, sp.y);
-      // An open cabinet is one piece and two drawings: the cabinet, and the drawer standing out of it.
-      else if(CODES.cabinetFace(sp.o)){
-        const f = DIRS[CODES.cabinetFace(sp.o)];
-        const other = sp.cells.find(([ox,oy]) => ox || oy);
-        const lead = other[0] === f[0] && other[1] === f[1];
-        const bx = lead ? sp.x : sp.x + other[0], by = lead ? sp.y : sp.y + other[1];
-        SP.cabinet(bx, by, CODES.cabinetFace(sp.o), true);
-        SP.drawer(bx + f[0], by + f[1], f);
-      }
-      else SP.furniture(sp.cells, sp.x, sp.y);
+      const own = () => {
+        if(sp.o === BICYCLE) SP.bicycle(sp.cells, sp.x, sp.y);
+        else if(sp.o === RUG) SP.rug(sp.cells, sp.x, sp.y);
+        // An open cabinet is one piece and two drawings: the cabinet, and the drawer standing out of it.
+        else if(CODES.cabinetFace(sp.o)){
+          const f = DIRS[CODES.cabinetFace(sp.o)];
+          const other = sp.cells.find(([ox,oy]) => ox || oy);
+          const lead = other[0] === f[0] && other[1] === f[1];
+          const bx = lead ? sp.x : sp.x + other[0], by = lead ? sp.y : sp.y + other[1];
+          SP.cabinet(bx, by, CODES.cabinetFace(sp.o), 1);
+          SP.drawer(bx + f[0], by + f[1], f);
+        }
+        else SP.furniture(sp.cells, sp.x, sp.y);
+      };
+      if(!clips.paint(sp, own)) own();
     }
     else if(sp.kind === CART){
       if(isBarrow(sp.ck)) SP.barrow(sp.x, sp.y, barrowFace(sp.ck));
@@ -113,7 +116,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     else {
       const own = () => drawOccupant(SP, CODES, sp.kind, sp.x, sp.y, {
         seed: sp.seed, lie: sp.lie, wet: sp.soaks ? (sp.soak ?? 1) : 0, scraps: sp.scraps,
-        soaked: sp.covers ? sp.covering : sp.soaked, soak: sp.covers ? sp.soak : 1,
+        soaked: sp.covers ? sp.covering : sp.soaked, soak: clips.soakOf(sp),
         k: sp.dying ? (sp.deflate ?? 1)
           : ph && fx.bx===Math.round(sp.x) && fx.by===Math.round(sp.y) ? 1-ph.burst : 1,
       });
@@ -218,7 +221,8 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
         const c=cell(b,x,y);
         if(c.wall){ if(PIXEL) SP.wall(x,y); continue; }
         const laid = clips.groundOn(x,y);
-        if(laid){ SP.floor(x,y); laid(); }
+        if(laid){ if(c.water) SP.water(x,y,false); else SP.floor(x,y); laid(); }
+        else if(c.water && c.ter===GLASS) SP.glass(x,y,'water');
         else if(c.water)              SP.water(x,y,false,0,filling.get(`${x},${y}`)??0);
         else if(c.bridge)             SP.water(x,y,true,cellSeed(x,y));
         else if(c.grate)              SP.grate(x,y);

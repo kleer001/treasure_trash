@@ -2,10 +2,12 @@
 // Pixels here are floor pixels. Each cell draws only the pixels inside its own bounds.
 import { mulberry32 } from '../rng.js';
 import { C } from './flight.js';
-import { hash3 } from './spread.js';
+import { hash3, mixHex } from './spread.js';
 
+/** `through` is how much of the ground under it each part of a shard takes on, 0 to 1. */
 export const GLASS_LOOK = { seed: 97637, area: 452, big: 7, bigMin: 8, bigMax: 15.5, smallMax: 4, width: 0.5, spread: 7.5, visible: 276,
-  glint: 0.35, edge: '#7dafb3', fill: '#97908f', glare: '#f1eccb', dark: '#5f7f88' };
+  glint: 0.35, edge: '#7dafb3', fill: '#97908f', glare: '#f1eccb', dark: '#5f7f88',
+  through: { fill: 0.5, edge: 0.3, dark: 1, glare: 0 } };
 
 /** The shards of cell (cx, cy), each a list of its pixels in floor pixels, back to front. */
 function pile(cx, cy, look) {
@@ -42,8 +44,8 @@ const inside = (poly, x, y) => {
   return c;
 };
 
-/** The shards of the pile cell (cx, cy) drops, back to front, each a list of [x, y, colour] in floor
- *  pixels. `has(x, y)` says whether a cell is glass. */
+/** The shards of the pile cell (cx, cy) drops, back to front, each a list of [x, y, colour, part] in floor
+ *  pixels, `part` a colour key of `look`. `has(x, y)` says whether a cell is glass. */
 export function glassShards(cx, cy, has, look) {
   const rnd = mulberry32(hash3(cx, cy, look.seed + 1));
   return pile(cx, cy, look).map(shard => {
@@ -52,23 +54,28 @@ export function glassShards(cx, cy, has, look) {
     const lit = rnd() < look.glint, out = [];
     for (const [x, y] of shard) {
       if (!has(Math.floor(x / C), Math.floor(y / C))) continue;
-      let c = look.fill;
-      if (!at(x - 1, y) || !at(x, y - 1)) c = lit ? look.glare : look.edge;
-      else if (!at(x + 1, y) || !at(x, y + 1)) c = look.dark;
-      if (shard.length <= 2) c = lit ? look.glare : look.edge;
-      out.push([x, y, c]);
+      let part = 'fill';
+      if (!at(x - 1, y) || !at(x, y - 1)) part = lit ? 'glare' : 'edge';
+      else if (!at(x + 1, y) || !at(x, y + 1)) part = 'dark';
+      if (shard.length <= 2) part = lit ? 'glare' : 'edge';
+      out.push([x, y, look[part], part]);
     }
     return out;
   });
 }
 
-/** The pixels of the glass in cell (cx, cy), as [x, y, colour] within the cell. */
-export function glassCell(cx, cy, has, look) {
+/** Shard pixels `px` from `glassShards` as they show over the ground, `below(x, y)` the ground's colour at each. */
+export const seenOver = (px, below, look) => px.map(([x, y, c, part]) => [x, y, mixHex(c, below(x, y), look.through[part]), part]);
+
+/** The pixels of the glass in cell (cx, cy), as [x, y, colour, part] within the cell. `below(x, y)`, when given,
+ *  is the colour of the ground at floor pixel (x, y). */
+export function glassCell(cx, cy, has, look, below = null) {
   const x0 = cx * C, y0 = cy * C, paint = new Map();
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
     if (has(cx + dx, cy + dy))
       for (const shard of glassShards(cx + dx, cy + dy, has, look)) for (const p of shard) paint.set(p[0] * 100003 + p[1], p);
   const px = [];
-  for (const [x, y, c] of paint.values()) if (x >= x0 && x < x0 + C && y >= y0 && y < y0 + C) px.push([x - x0, y - y0, c]);
+  for (const [x, y, c, part] of below ? seenOver([...paint.values()], below, look) : paint.values())
+    if (x >= x0 && x < x0 + C && y >= y0 && y < y0 + C) px.push([x - x0, y - y0, c, part]);
   return px;
 }

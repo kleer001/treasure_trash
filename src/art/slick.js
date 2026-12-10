@@ -2,7 +2,7 @@
 // Each cell draws only its own pixels. The field is in floor pixels, so the pieces meet without a seam.
 import { mulberry32 } from '../rng.js';
 import { C } from './flight.js';
-import { hash3 } from './spread.js';
+import { hash3, N4 } from './spread.js';
 
 export const LOOKS = {
   grease: { seed: 94902, lobes: 5, size: 5.5, lump: 0.6, fill: 1.6, shine: 0.55, sheen: 0.32, band: 4.5,
@@ -67,4 +67,15 @@ export function slickCell(cx, cy, has, look, [ox, oy] = [0, 0]) {
     px.push([x - x0, y - y0, c]);
   }
   return px;
+}
+
+/** How far the furthest of the board px `px` lies from the board point `at`, in px. */
+export const reachOf = (px, at) => Math.max(...px.map(([x, y]) => Math.hypot(x + 0.5 - at[0], y + 0.5 - at[1])));
+
+/** Returns the board px of `px` within `r` px of the board point `at`. One whose neighbour in the same
+ *  cell (`mine(x, y)`) was cut away is drawn `edge`. */
+export function cutRound(px, at, r, edge, mine) {
+  const near = px.filter(([x, y]) => Math.hypot(x + 0.5 - at[0], y + 0.5 - at[1]) <= r);
+  const inside = new Set(near.map(([x, y]) => `${x},${y}`));
+  return near.map(([x, y, c]) => [x, y, N4.some(([a, b]) => mine(x + a, y + b) && !inside.has(`${x + a},${y + b}`)) ? edge : c]);
 }
