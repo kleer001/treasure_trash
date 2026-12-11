@@ -17,7 +17,7 @@ import { wake, wakeEnd } from './art/wake.js';
 import { SKATEBOARD } from './art/skateboard.js';
 import { door } from './art/door.js';
 import { BARROW } from './art/barrow.js';
-import { SPONGE } from './art/sponge.js';
+import { SPONGE, spongeAt } from './art/sponge.js';
 import { CARDBOARD } from './art/cardboard.js';
 import { SOAKED_LOOK, soakedSponge, soakedCardboard, drained } from './art/soaked.js';
 import { liquidOf, SPLASH, kindIn } from './stage.js';
@@ -64,9 +64,8 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   const wet = (x, y) => inGrid(board, x, y) && (cell(board, x, y).water || cell(board, x, y).bridge);
   const lane = ter => (x, y) => inGrid(board, x, y) && (cell(board, x, y).ter === ter || cell(board, x, y).glassIn === ter);
   const GROUND_HAS = { water: wet, tar: lane(TAR), grease: lane(GREASE) };
-  const GROUND_NAME = { [TAR]: 'tar', [GREASE]: 'grease' };
   /** What cell `c` lies in: 'water', 'tar' or 'grease', or null for bare floor. */
-  const groundOf = c => (c.water ? 'water' : GROUND_NAME[c.ter] ?? GROUND_NAME[c.glassIn] ?? null);
+  const groundOf = c => liquidOf(c) ?? liquidOf({ ter: c.glassIn });
   /** The pixels, in room px, that `under` (water, tar or grease) draws over cell (x, y)'s floor; none for null.
    *  `has(x, y)` says which cells hold the same. */
   const groundPx = (x, y, under, has = GROUND_HAS[under]) => !under ? []
@@ -308,7 +307,8 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     sponge(x, y, soaked = null, soak = 1) {
       const kind = liquidAt(x, y) ?? soaked;
       const s = kind && soak < 1 ? soaking('sponge', kind, soak) : SPONGE_LOOKS[kind] ?? SPONGE;
-      put(s.px, P(x) + Math.floor((C - s.w) / 2) + s.dx, P(y) + C - s.h - 1 + s.dy);
+      const [ox, oy] = spongeAt(s);
+      put(s.px, P(x) + ox, P(y) + oy);
     },
     /** `soak` is how far a sheet that is soaking has gone, 0 to 1. */
     cardboard(x, y, soaked = null, soak = 1) {

@@ -6,8 +6,8 @@ import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, isGlass, cabinet
 import { shedOf, dressPiles, liquidOf } from './stage.js';
 import { SOAK, soakAt } from './art/soaked.js';
 import { moveStart } from './art/press.js';
-import { onTwos } from './art/timing.js';
-import { DRAWER, keyAt, drawerEnd } from './art/cabinet.js';
+import { onTwos, keyAt } from './art/timing.js';
+import { DRAWER, drawerEnd } from './art/cabinet.js';
 import { PIXEL_CELL } from './pixel.js';
 
 const RIP_BAND = { pile: 0.02, shadow: 0.0205, air: 0.021, bag: 0.04, pane: 0.04 };
@@ -26,22 +26,16 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   let dumps = [], rips = [], breaks = [], floats = [], drawers = [], soaks = [];
   const sprites = () => stage().sprites;
 
-  const dumpAt = d => Math.round(since(d.t0) / frame);
-  const breakAt = b => Math.round(since(b.t0) / frame);
-  const wadeAt = fl => Math.round(since(fl.t0) / frame);
-  const drawerAt = d => Math.round(since(d.t0) / frame);
+  const frameOf = c => Math.round(since(c.t0) / frame);
   const ripAt = r => { const g = Math.floor(since(r.t0) / frame); return onTwos(g) - r.move; };
-  const dumpLive = d => since(d.t0) < d.end * frame && sprites().includes(d.container)
-    && d.container.tx === d.at[0] && d.container.ty === d.at[1];
-  const ripLive = r => ripAt(r) < r.clip.end
-    && (!r.piles || r.piles.every((sp, i) => sprites().includes(sp) && sp.tx === r.cells[i][0] && sp.ty === r.cells[i][1]));
-  const floatLive = fl => wadeAt(fl) < fl.tin + art.wadeEnd && sprites().includes(fl.sp)
-    && fl.sp.tx === fl.at[0] && fl.sp.ty === fl.at[1];
-  const drawerLive = d => drawerAt(d) < d.end && sprites().includes(d.sp) && d.sp.tx === d.rest[0] && d.sp.ty === d.rest[1];
-  const soakOn = s => soakAt(s.len, Math.round(since(s.t0) / frame));
+  const stillAt = (sp, [x, y]) => sprites().includes(sp) && sp.tx === x && sp.ty === y;
+  const dumpLive = d => since(d.t0) < d.end * frame && stillAt(d.container, d.at);
+  const ripLive = r => ripAt(r) < r.clip.end && (!r.piles || r.piles.every((sp, i) => stillAt(sp, r.cells[i])));
+  const floatLive = fl => frameOf(fl) < fl.tin + art.wadeEnd && stillAt(fl.sp, fl.at);
+  const drawerLive = d => frameOf(d) < d.end && stillAt(d.sp, d.rest);
+  const soakOn = s => soakAt(s.len, frameOf(s));
   // A sheet's soak outlives its sprite, which the cell takes over. A sponge's ends when it moves on.
-  const soakLive = s => since(s.t0) < s.len * frame
-    && (s.of === 'cardboard' || (sprites().includes(s.sp) && s.sp.tx === s.at[0] && s.sp.ty === s.at[1]));
+  const soakLive = s => since(s.t0) < s.len * frame && (s.of === 'cardboard' || stillAt(s.sp, s.at));
 
   // The clip draws what the container shed as well, so that sprite waits under it.
   function noteDump(step, frames) {
@@ -120,7 +114,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   }
 
   function drawDrawer(d) {
-    const g = drawerAt(d), k = DRAWER[d.way], out = keyAt(k.out, g), j = keyAt(k.jolt, g) / PIXEL_CELL;
+    const g = frameOf(d), k = DRAWER[d.way], out = keyAt(k.out, g), j = keyAt(k.jolt, g) / PIXEL_CELL;
     art.cabinet(d.at[0] - d.slide[0] * out + d.shove[0] * j, d.at[1] - d.slide[1] * out + d.shove[1] * j, d.face, out);
   }
 
@@ -128,7 +122,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   // the screen skipped is put on the line between the frames drawn either side of it, or the speed
   // the water reads from it would jump.
   function wade(fl, own) {
-    const f = wadeAt(fl), path = fl.path;
+    const f = frameOf(fl), path = fl.path;
     path[f] ??= { x: fl.sp.x, y: fl.sp.y };
     const at = g => {
       let i = Math.min(g, path.length - 1), j = g;
@@ -175,7 +169,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     prune() {
       dumps = dumps.filter(dumpLive);
       rips = rips.filter(ripLive);
-      breaks = breaks.filter(b => breakAt(b) < b.end);
+      breaks = breaks.filter(b => frameOf(b) < b.end);
       floats = floats.filter(floatLive);
       drawers = drawers.filter(drawerLive);
       soaks = soaks.filter(soakLive);
@@ -187,9 +181,9 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     /** A thunk that draws the ground a live clip lays on cell (x, y), or null when none does. */
     groundOn(x, y) {
       const pour = dumps.find(d => d.ground && d.shedTo[0] === x && d.shedTo[1] === y);
-      if (pour) return () => pour.ground(dumpAt(pour));
+      if (pour) return () => pour.ground(frameOf(pour));
       const broke = breaks.find(b => b.at[0] === x && b.at[1] === y);
-      if (broke) return () => broke.ground(breakAt(broke));
+      if (broke) return () => broke.ground(frameOf(broke));
       const s = soaks.find(s => s.at[0] === x && s.at[1] === y && since(s.t0) >= 0
         && (s.of === 'cardboard' ? !sprites().includes(s.sp) : s.drains));
       if (!s) return null;
@@ -210,7 +204,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     paint(sp, own) {
       if (dumps.some(d => d.shed === sp)) return true;
       const dump = dumps.find(d => d.container === sp);
-      if (dump) { dump.draw(dumpAt(dump)); return true; }
+      if (dump) { dump.draw(frameOf(dump)); return true; }
       const fl = floats.find(fl => fl.sp === sp);
       if (fl) { wade(fl, own); return true; }
       const dr = drawers.find(d => d.sp === sp || d.hide.includes(sp));
@@ -220,7 +214,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
 
     /** Every live tear's and break's layers as `[foot, paint]`, tears first. */
     layers() {
-      return [...rips.flatMap(r => r.clip.layers(ripAt(r))), ...breaks.flatMap(b => b.layers(breakAt(b)))]
+      return [...rips.flatMap(r => r.clip.layers(ripAt(r))), ...breaks.flatMap(b => b.layers(frameOf(b)))]
         .map(l => [ripFoot(l), l.paint]);
     },
   };

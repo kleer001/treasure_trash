@@ -2,8 +2,9 @@
 // Marks are mixed into the colour under them, so each pixel stays solid.
 import { mulberry32 } from '../rng.js';
 import { CARDBOARD_ROWS, CARDBOARD_PALETTE } from './cardboard.js';
-import { SPONGE_LOOK, SPONGE_PALETTE, spongeRows } from './sponge.js';
+import { SPONGE_LOOK, SPONGE_PALETTE, spongeRows, spongeAt } from './sponge.js';
 import { cellKey, mixHex, soakMarks } from './spread.js';
+import { clamp } from './timing.js';
 import { C } from './flight.js';
 import { LOOKS, slickCell, reachOf, cutRound } from './slick.js';
 import { PUDDLE } from './water.js';
@@ -12,7 +13,7 @@ import { PUDDLE } from './water.js';
  *  when it lands. */
 export const SOAK = { cardboard: 45, sponge: 30 };
 /** How far a soak of `len` frames has gone `f` frames from its start, 0 to 1. */
-export const soakAt = (len, f) => Math.min(1, Math.max(0, f / len));
+export const soakAt = (len, f) => clamp(f / len, 0, 1);
 
 const MARKS = { soak: 1, edge: '#000000', edgeAmt: 0, count: 0, rmin: 1, rmax: 2, blot: '#000000', blotAmt: 0, ring: 0, specks: 0, speck: '#ffffff' };
 export const SOAKED_LOOK = {
@@ -89,7 +90,8 @@ const DRAINS = { water: PUDDLE, grease: LOOKS.grease };
  *  stands there, 0 to 1. `has(x, y)` says whether a cell holds the same slick. */
 export function drained(kind, cx, cy, has, k) {
   const all = slickCell(cx, cy, has, DRAINS[kind]).map(([x, y, c]) => [cx * C + x, cy * C + y, c]);
-  const at = [cx * C + C / 2, cy * C + C - 1 + SPONGE_LOOK.dy - SPONGE_LOOK.h / 2];
+  const [ox, oy] = spongeAt(SPONGE_LOOK);
+  const at = [cx * C + ox + SPONGE_LOOK.w / 2, cy * C + oy + SPONGE_LOOK.h / 2];
   // What is left at the end lies under the sponge, so the water seen round it drains for the whole soak.
   const hid = Math.min(SPONGE_LOOK.w, SPONGE_LOOK.h) / 2;
   return cutRound(all, at, hid + (reachOf(all, at) - hid) * (1 - k), DRAINS[kind].edge,

@@ -5,6 +5,17 @@ export const FRAME_MS = 1000 / FRAME_RATE;
 export const onTwos = f => f - (f % 2);
 export const evenEnd = end => end + (end % 2);
 export const quadOut = u => 1 - (1 - u) ** 2;
+/** How a stretch between two keys moves, named on the key it arrives at: `line` at one speed, `in` speeding up into
+ *  the key (a hard stop there), `out` slowing into it, `smooth` slowing out of the last key and into this one. */
+export const EASES = { line: u => u, in: u => u * u, out: quadOut, smooth: u => u * u * (3 - 2 * u) };
+/** The value of `keys`, each `[frame, value, ease]`, at frame `f`: the first key's value before it, the last key's after it. */
+export function keyAt(keys, f) {
+  if (f <= keys[0][0]) return keys[0][1];
+  const i = keys.findIndex(k => k[0] >= f);
+  if (i < 0) return keys.at(-1)[1];
+  const [f0, v0] = keys[i - 1], [f1, v1, ease] = keys[i];
+  return v0 + (v1 - v0) * EASES[ease]((f - f0) / (f1 - f0));
+}
 /** `h` is the height of a flight at its middle. `u` is how far through the flight, from 0 to 1. */
 export const arc = (u, h) => h * 4 * u * (1 - u);
 /** The `tip` and `flat` keys of a fall, as frames counted from the start of a move. `moveFrames` is the length of the move in frames. */
