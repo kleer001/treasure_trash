@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { toState } from '../src/format.js';
 import { explain } from '../src/rules.js';
 import { FRAME_MS } from '../src/art/timing.js';
+import { createMotion } from '../src/motion.js';
 
 globalThis.matchMedia ??= () => ({ matches: false });
-const { createMotion } = await import('../src/motion.js');
 
 test('the refusal mark fades in when he reaches the thing and then is gone', () => {
   const s = toState({ id: 'm', grid: ['#@E'] });

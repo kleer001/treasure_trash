@@ -20,11 +20,11 @@ const bandOf = sp => sp.kind === COUCH ? 0 : sp.kind === CART ? 1
  * `art` is the sprite set, `clips` the clip player, `cs` the cell size and `pad` the margin a sprite
  * may draw past its cell, both in canvas px.
  *
- * A frame is `{ state, board, sprites, fx, ph, mark, moving, armed, blocked, fan, w, h, cs, pose,
- * door, leaving, leave, wall }`: `mark` is how far each part of the refusal mark has faded in, as
- * `{ cross, square }` from 0 to 1, or null; `fan` is whether the room shows where a tear lands;
- * `pose` is his press pose with `at`, its frame; `door` the door's roll; `leaving` how far gone he
- * is on a win and `leave` how he goes; `wall(ctx, f)` draws the wipe.
+ * A frame is `{ state, board, sprites, fx, ph, mark, moving, armed, fan, w, h, cs, pose, door,
+ * leaving, leave, wall }`: `mark` is the refusal mark or null, as `{ cells, dir, from, cross,
+ * square }`, where `cross` and `square` are how far each part has faded in, 0 to 1; `fan` is whether
+ * the room shows where a tear lands; `pose` is his press pose with `at`, its frame; `door` the door's
+ * roll; `leaving` how far gone he is on a win and `leave` how he goes; `wall(ctx, f)` draws the wipe.
  */
 export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL }){
   const CANF = CAN_FULL, CANE = CAN_EMPTY;
@@ -169,33 +169,32 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     ctx.strokeRect(x*CS+3,y*CS+3,CS-6,CS-6); ctx.setLineDash([]);
     ctx.restore();
   }
-  // The cross is two diagonals from `a` to `b` px into the cell: lines, or squares `w` px on a side.
-  function cross(x0,y0,a,b,w,colour){
-    if(REFUSAL.style==='pixel'){
-      ctx.fillStyle=colour;
-      for(let i=Math.round(a-w/2); i<=Math.round(b-w/2); i++){
-        ctx.fillRect(x0+i,y0+i,w,w); ctx.fillRect(x0+CS-i-w,y0+i,w,w);
-      }
-      return;
-    }
-    ctx.lineCap="round"; ctx.lineWidth=w; ctx.strokeStyle=colour;
-    ctx.beginPath();
-    ctx.moveTo(x0+a,y0+a); ctx.lineTo(x0+b,y0+b);
-    ctx.moveTo(x0+b,y0+a); ctx.lineTo(x0+a,y0+b);
-    ctx.stroke();
-  }
   // Draws `paint()` at `pct` % of the strength it would have.
   function faded(pct, paint){ ctx.save(); ctx.globalAlpha*=pct/100; paint(); ctx.restore(); }
-  // `m` is how far each part of the mark has faded in, 0 to 1, as `{ cross, square }`.
   function drawBlocked(x,y,m){
     const L=REFUSAL, x0=px(x), y0=px(y), a=CS*(100-L.size)/200, b=CS-a;
+    // The cross is two diagonals from `a` to `b` px into the cell: lines, or squares `w` px on a side.
+    const cross=(w,colour)=>{
+      if(L.style==='pixel'){
+        ctx.fillStyle=colour;
+        for(let i=Math.round(a-w/2); i<=Math.round(b-w/2); i++){
+          ctx.fillRect(x0+i,y0+i,w,w); ctx.fillRect(x0+CS-i-w,y0+i,w,w);
+        }
+        return;
+      }
+      ctx.lineCap="round"; ctx.lineWidth=w; ctx.strokeStyle=colour;
+      ctx.beginPath();
+      ctx.moveTo(x0+a,y0+a); ctx.lineTo(x0+b,y0+b);
+      ctx.moveTo(x0+b,y0+a); ctx.lineTo(x0+a,y0+b);
+      ctx.stroke();
+    };
     faded(m.square*L.squareAlpha, ()=>{
       faded(L.tint, ()=>{ ctx.fillStyle=L.tintColour; ctx.fillRect(x0+1,y0+1,CS-2,CS-2); });
       if(L.border){ ctx.strokeStyle=L.borderColour; ctx.lineWidth=L.border; ctx.strokeRect(x0+1+L.border/2,y0+1+L.border/2,CS-2-L.border,CS-2-L.border); }
     });
     faded(m.cross*L.crossAlpha, ()=>{
-      if(L.outline) cross(x0,y0,a,b,L.width+2*L.outline,L.ink);
-      cross(x0,y0,a,b,L.width,L.cross);
+      if(L.outline) cross(L.width+2*L.outline,L.ink);
+      cross(L.width,L.cross);
     });
   }
   // Off the grid there is no cell to paint, so the wall of the alley itself is marked.
@@ -304,10 +303,10 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     }},
 
     { name:'blocked', draw:(ctx,f)=>{
-      const b=f.blocked;
-      if(!b || !f.mark) return;
-      for(const [bx,by] of b.cells) drawBlocked(bx,by,f.mark);
-      if(!b.cells.length) faded(100*Math.max(f.mark.cross, f.mark.square), ()=>drawEdgeBar(f.state.rac.x, f.state.rac.y, b.dir));
+      const m=f.mark;
+      if(!m) return;
+      for(const [bx,by] of m.cells) drawBlocked(bx,by,m);
+      if(!m.cells.length) faded(100*m.square, ()=>drawEdgeBar(...m.from, m.dir));
     }},
 
     { name:'wipe', draw:(ctx,f)=>{ if(f.wall && !PIXEL) f.wall(ctx, f); } },

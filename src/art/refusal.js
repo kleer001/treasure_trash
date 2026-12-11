@@ -1,4 +1,5 @@
 // The red mark on a cell that refused a press: how it looks and how long it shows.
+import { keyAt } from './timing.js';
 
 /**
  * The mark is a cross over a square, and the square is a tint and a border on the cell. `style` is
@@ -14,17 +15,16 @@ export const REFUSAL = {
   squareIn: 4, squareHold: 4, squareOut: 8,
 };
 
-/** The parts of the mark that fade apart. */
-export const PARTS = ['cross', 'square'];
+const PARTS = ['cross', 'square'];
 
-/** How strong `part` is `f` frames after he reaches the thing, 0 to 1. */
-export function markAt(part, f) {
-  const up = REFUSAL[`${part}In`], hold = REFUSAL[`${part}Hold`], out = REFUSAL[`${part}Out`];
-  if (f < 0) return 0;
-  if (f < up) return f / up;
-  if (f < up + hold) return 1;
-  return Math.max(0, 1 - (f - up - hold) / out);
-}
+/** The keys of `part`'s strength, `[frame, value, ease]`, in frames from the moment he reaches the thing. */
+const keysOf = part => {
+  const up = REFUSAL[`${part}In`], hold = up + REFUSAL[`${part}Hold`];
+  return [[0, 0], [up, 1, 'line'], [hold, 1, 'line'], [hold + REFUSAL[`${part}Out`], 0, 'line']];
+};
+
+/** How strong each part is `f` frames after he reaches the thing, as `{ cross, square }` from 0 to 1. */
+export const markAt = f => Object.fromEntries(PARTS.map(p => [p, keyAt(keysOf(p), f)]));
 
 /** The frame, from the moment he reaches the thing, at which every part is gone. */
-export const markEnd = () => Math.max(...PARTS.map(p => REFUSAL[`${p}In`] + REFUSAL[`${p}Hold`] + REFUSAL[`${p}Out`]));
+export const markEnd = () => Math.max(...PARTS.map(p => keysOf(p).at(-1)[0]));

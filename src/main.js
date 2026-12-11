@@ -199,7 +199,7 @@ function render(){
   painter.paint({
     state:s, board:motion.board, stage:motion.stage, sprites:motion.stage.sprites,
     ...motion.view(), moving: motion.moving,
-    armed: play.armed, blocked, fan: LEVELS[play.cur].fan === true,
+    armed: play.armed, fan: LEVELS[play.cur].fan === true,
     w:cv.width, h:cv.height, cs:CS,
     leaving: winWipe.leaving(), leave: winWipe.live ? winWipe.style : null, wall: winWipe.live ? winWipe.drawWall : null,
   });

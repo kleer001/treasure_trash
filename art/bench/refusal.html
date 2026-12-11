@@ -71,7 +71,7 @@ const scenes = SCENES.map((sc, i) => {
   const painter = createBoardPaint({ ctx, art: SP, clips, cs: C, pad: 9, pixel: true });
   const view = el('canvas');
   document.getElementById('scenes').append(el('figure', {}, [view, el('figcaption', { textContent: sc.name })]));
-  const blocked = { cells: r.blame, reason: r.reason, dir: DIR };
+  const held = { cells: r.blame, dir: DIR, from: [board.rac.x, board.rac.y], cross: 1, square: 1 };
   return {
     play() {
       motion.cancel(); motion.newRoom();
@@ -82,7 +82,7 @@ const scenes = SCENES.map((sc, i) => {
       motion.step(); clips.prune(); motion.syncDoor();
       const v = motion.view();
       painter.paint({ state: board, board: motion.board, stage: motion.stage, sprites: motion.stage.sprites, ...v,
-        mark: s.still ? { cross: 1, square: 1 } : v.mark, moving: motion.moving, armed: null, blocked, fan: false,
+        mark: s.still ? held : v.mark, moving: motion.moving, armed: null, fan: false,
         w: room.width, h: room.height, cs: C, leaving: null, leave: null, wall: null });
       view.width = room.width * s.zoom; view.height = room.height * s.zoom;
       const g = view.getContext('2d');

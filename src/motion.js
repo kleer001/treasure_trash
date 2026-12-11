@@ -4,7 +4,7 @@ import { press, moveStart, moveStop, travelAt } from './art/press.js';
 import { FRAME_MS } from './art/timing.js';
 import { RECOVERIES } from './art/cartoon.js';
 import { tearPress } from './art/bagRip.js';
-import { PARTS, markAt, markEnd } from './art/refusal.js';
+import { markAt, markEnd } from './art/refusal.js';
 import { LOOK as DOOR } from './art/door.js';
 import { advance, applyStep, easeOut, rollEase, settle, stageFrom, timeline, face, CELL_MS } from './stage.js';
 
@@ -15,14 +15,18 @@ const FX = {
   push: { lunge:130, burst:0,   hold:170, rewind:140 },
   bump: { lunge:70,  burst:0,   hold:110, rewind:80  },
 };
+/** When a refusal of timings `d` reaches the thing, in ms from its start. */
+const flashAt = d => d.lunge + d.burst;
 
 /**
  * `state()` is the board in hand. `clock()` is the animation clock and `since(t0)` its time on
  * twos. `kick()` asks for an animation frame. `onFlash()` hears a refusal reach its flash.
  */
 export function createMotion({ clips, pixel, state, clock, since, kick, onFlash }){
+  const framesSince = t0 => since(t0) / FRAME_MS;
   let fx = null, fxSeen = new Set();
-  // The red mark on what refused him. `t0` is when he reaches it.
+  // The red mark on what refused him: `t0` is when he reaches it, `cells` what it marks, `dir` the
+  // press and `from` the cell he pressed from.
   let mark = null;
   // Driven by what the rules REPORT moved, not by diffing two boards. A diff cannot tell a piece
   // that moved from one that appeared in its place. `stage` owns the objects and their fractional
@@ -44,13 +48,13 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     if(fxSeen.has(key)) kind = 'bump';          // you've seen it; don't make you sit through it
     fxSeen.add(key);
     fx = { kind, dx, dy, bx:tx, by:ty, showBurst: kind==='tear',
-           cells: kind==='tear' ? fan(tx,ty,dx,dy) : [], blame:r.blame, t0:clock(), beeped:false };
-    mark = { t0: fx.t0 + FX[kind].lunge + FX[kind].burst };
+           cells: kind==='tear' ? fan(tx,ty,dx,dy) : [], t0:clock(), beeped:false };
+    mark = { t0: fx.t0 + flashAt(FX[kind]), cells: r.blame, dir, from: [s.rac.x, s.rac.y] };
     kick();
   }
   function fxPhase(){
     const d = FX[fx.kind], e = since(fx.t0);
-    const t1=d.lunge, t2=t1+d.burst, t3=t2+d.hold, t4=t3+d.rewind;
+    const t1=d.lunge, t2=flashAt(d), t3=t2+d.hold, t4=t3+d.rewind;
     if(e < t1)  return { lunge:e/t1, burst:0, flash:0 };
     if(e < t2)  return { lunge:1, burst:d.burst ? (e-t1)/d.burst : 1, flash:0 };
     if(e < t3)  return { lunge:1, burst:1, flash:1 };
@@ -58,7 +62,6 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     return null;                                 // done
   }
 
-  const markFrame = () => since(mark.t0) / FRAME_MS;
 
   function startPose(act, dir, from, stay){
     if(!pixel) return;
@@ -66,7 +69,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
       : press(act, dir, { lead: false, recovery: act === 'stuck' ? RECOVERIES[refusals++ % RECOVERIES.length] : undefined });
     pose = { act, segs, dir, x: from.x, y: from.y, stay, t0: clock() };
   }
-  const poseAt = () => since(pose.t0) / FRAME_MS;
+  const poseAt = () => framesSince(pose.t0);
 
   const rolling = () => !!door && since(door.t0) < DOOR.roll * FRAME_MS;
   const doorLive = () => pixel && !!door && (door.lit || rolling());
@@ -166,7 +169,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
         if(ph && ph.flash && !fx.beeped){ fx.beeped = true; onFlash(); }
         if(!ph) fx = null;
       }
-      if(mark && markFrame() >= markEnd()) mark = null;
+      if(mark && framesSince(mark.t0) >= markEnd()) mark = null;
       if(anim && !stepMv()){ anim = null; busy = false; }
       if(pose && poseAt() >= pose.segs.at(-1).t1) pose = null;
     },
@@ -184,7 +187,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     live({ shimmer = false } = {}){ return !!(anim || pose || fx || mark || (shimmer ? doorLive() : rolling())); },
     /** What the painter needs of the action in play. */
     view(){
-      return { fx, ph: fx ? fxPhase() : null, mark: mark ? Object.fromEntries(PARTS.map(p => [p, markAt(p, markFrame())])) : null, pose: pose && { ...pose, at: poseAt() },
+      return { fx, ph: fx ? fxPhase() : null, mark: mark && { ...mark, ...markAt(framesSince(mark.t0)) }, pose: pose && { ...pose, at: poseAt() },
         door: pixel ? doorRoll() : null };
     },
     get stage(){ return stage; },
