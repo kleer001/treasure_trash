@@ -32,8 +32,8 @@ test('a bag anywhere but the head refuses to be swept onto glass', () => {
   assert.equal(refuse(S(['@r$c---E'], ['---*----']), 'r'), 'glass');
 });
 
-test('on grease the broom carries its whole train to the end of the slick', () => {
-  assert.deepEqual(toGrid(push(S(['@rc----E'], ['-%%%%---']), 'r')), ['-@---rcE']);
+test('on grease each thing in a swept line slides until it is off the slick', () => {
+  assert.deepEqual(toGrid(push(S(['@rc----E'], ['-%%%%---']), 'r')), ['-@--rc-E']);
   assert.deepEqual(toGrid(push(S(['@rc----E']), 'r')), ['-@rc---E'], 'and one cell off it');
 });
 

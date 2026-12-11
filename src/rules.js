@@ -816,6 +816,17 @@ function handOff(next, from, dx, dy, step) {
   return { moved, bodies, gone, kick };
 }
 
+/** The traced result of a move whose `first` step takes board `s` to `mid`, then a second step in
+ *  which `strike` and `passed`, from `handOff`, take `mid` to `next`. One step when the second is empty. */
+function handedOn(s, first, mid, next, strike, passed) {
+  const second = mkStep({ spawned: strike.spawned, gone: [...strike.gone, ...passed.gone],
+                          moved: [...passed.bodies, ...strike.moved, ...passed.moved] });
+  const two = second.moved.length + second.gone.length + second.spawned.length > 0;
+  const frames = two ? [cloneState(s), mid, next] : [cloneState(s), next];
+  for (let i = 1; i < frames.length; i++) frames[i].rac = { ...next.rac };
+  return { ok: true, kind: PUSH, next, frames, steps: two ? [{ ...first, impact: true }, second] : [first] };
+}
+
 /** Result `r` of a move, then the shove of the cart `kick` names, which that move struck. The raccoon
  *  stays where `r` left him. */
 function andThen(r, kick, dx, dy) {
@@ -1594,7 +1605,7 @@ function pushOpenCabinet({ s, dx, dy, tx, ty, target, o, done }) {
   return null;
 }
 
-function pushBody({ s, dx, dy, tx, ty, target, o, done }) {
+function pushBody({ s, dx, dy, tx, ty, target, o, opts }) {
   if (!isMultiCell(o)) return null;
   const own = pieceCells(s, target.pid);
   const clearAt = k => blockedCells(s, own, k * dx, k * dy, dx, dy, false);
@@ -1615,22 +1626,17 @@ function pushBody({ s, dx, dy, tx, ty, target, o, done }) {
   while (travels() && !clearAt(k + 1).length && !tarred(k) && !at(k).some(q => isGrate(cell(s, ...q))) && !caught(k)) k++;
 
   const next = cloneState(s);
-  const step = mkStep();
   const { takes: bodyTakes, swallowed } = rollBy(next, own, k * dx, k * dy, 'rolled body');
   const halted = swallowed || tarred(k) || caught(k);
+  const first = mkStep({ moved: [moves({ cells: own, lane: BODY_LANE, o, ref: target.pid, dx: k * dx, dy: k * dy })],
+    gone: swallowed ? [leaves({ cells: own, lane: BODY_LANE, o, ref: target.pid, ...bodyTakes[0] })] : [] });
+  const mid = opts.trace ? cloneState(next) : null, strike = mkStep();
   const passed = ROLL_AXIS.has(o) && !halted
-    ? handOff(next, [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], dx, dy, step)
+    ? handOff(next, [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], dx, dy, strike)
     : { moved: [], bodies: [], gone: [] };
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
-  // `step.moved` lists the body first, then whatever it handed its motion on to, then the cells
-  // they disturbed. A reader taking the first entry gets the piece the shove was aimed at.
-  step.moved = [moves({ cells: own, lane: BODY_LANE, o, ref: target.pid,
-                        dx: k * dx, dy: k * dy }),
-                ...passed.bodies, ...step.moved, ...passed.moved];
-  if (swallowed)
-    step.gone.push(leaves({ cells: own, lane: BODY_LANE, o, ref: target.pid, ...bodyTakes[0] }));
-  step.gone.push(...passed.gone);
-  return andThen(done(next, PUSH, step), passed.kick, dx, dy);
+  return andThen(opts.trace ? handedOn(s, first, mid, next, strike, passed) : { ok: true, kind: PUSH, next },
+                 passed.kick, dx, dy);
 }
 
 function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
@@ -1696,34 +1702,18 @@ function pushRollers({ s, dx, dy, tx, ty, target, opts }) {
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
   if (!opts.trace) return andThen({ ok: true, kind: PUSH, next }, passedTo.kick, dx, dy);
 
-  const frames = [cloneState(s), rolled];
-  const steps = [mkStep({
+  if (shedAt) {
+    const rearTo = to(rear, 0);
+    strike.moved.push(moves({ o: WHEELIE, from: rearTo, to: rearTo, becomes: WHEELIE_EMPTY }));
+    strike.spawned.push(arrives({ o: BAG, cells: [shedAt], from: rearTo }));
+    if (shedTaken) strike.gone.push(leaves({ o: BAG, cells: [shedAt], ...shedTaken }));
+  }
+  const first = mkStep({
     moved: train.map((p, i) => moves({ o: cell(s, ...p).o, from: p, to: to(p, i) })),
     gone: swallowed.map(([[x, y], o, cost]) => leaves({ o, cells: [[x, y]], ...cost })),
     impact: true,
-  })];
-  if (shedAt || passedTo.moved.length || passedTo.bodies.length || strike.moved.length
-      || strike.spawned.length || strike.gone.length || passedTo.gone.length) {
-    const rearTo = to(rear, 0);
-    frames.push(next);
-    steps.push(mkStep({
-      spawned: strike.spawned,
-      gone: [...strike.gone, ...passedTo.gone],
-      moved: [
-        ...passedTo.bodies,
-        ...strike.moved,
-        ...(shedAt ? [moves({ o: WHEELIE, from: rearTo, to: rearTo,
-                              becomes: WHEELIE_EMPTY })] : []),
-        ...passedTo.moved,
-      ],
-    }));
-    if (shedAt) {
-      steps.at(-1).spawned.push(arrives({ o: BAG, cells: [shedAt], from: rearTo }));
-      if (shedTaken) steps.at(-1).gone.push(leaves({ o: BAG, cells: [shedAt], ...shedTaken }));
-    }
-  }
-  for (let i = 1; i < frames.length; i++) frames[i].rac = { ...next.rac };
-  return andThen({ ok: true, kind: PUSH, next, frames, steps }, passedTo.kick, dx, dy);
+  });
+  return andThen(handedOn(s, first, rolled, next, strike, passedTo), passedTo.kick, dx, dy);
 }
 
 function pushClosedCabinet({ s, dx, dy, tx, ty, o, done }) {
@@ -1753,16 +1743,13 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
   }
 
   let k = 1;
-  while (isGrease(cell(s, tx + k * dx, ty + k * dy))
-         && travelsInto(s, head[0] + (k + 1) * dx, head[1] + (k + 1) * dy, dx, dy)) {
-    k++;
-    const c = cell(s, head[0] + k * dx, head[1] + k * dy);
-    if (isTar(c) || isGrate(c)) break;
-  }
+  while (travelsInto(s, head[0] + (k + 1) * dx, head[1] + (k + 1) * dy, dx, dy)) k++;
 
   const left = cellKeys(line), front = [...line].reverse();
-  const off = stopsOf(line.length, k, (i, j) => fieldTakes(s, [[front[i][0] + j * dx, front[i][1] + j * dy]],
-                                                          [cell(s, ...front[i]).o], dx, dy, left)).reverse();
+  const off = stopsOf(line.length, k, (i, j) => {
+    const at = [front[i][0] + j * dx, front[i][1] + j * dy];
+    return !isGrease(cell(s, ...at)) || fieldTakes(s, [at], [cell(s, ...front[i]).o], dx, dy, left);
+  }).reverse();
   for (let i = 0; i < line.length; i++) {
     const [x, y] = line[i];
     if (cell(s, x, y).o !== BAG || i === line.length - 1) continue;
@@ -1817,7 +1804,7 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
 }
 
 // One shape of shove for everything in SLIDES, so the clearance test lives in one place.
-function pushSlide({ s, dx, dy, tx, ty, o, done }) {
+function pushSlide({ s, dx, dy, tx, ty, o, done, opts }) {
   if (!SLIDES[o]) return null;
   const { slides, drops, pours } = SLIDES[o];
   const c1 = [tx + dx, ty + dy];
@@ -1867,21 +1854,23 @@ function pushSlide({ s, dx, dy, tx, ty, o, done }) {
   else if (SLIDES[o].covers && cover(cell(next, ...at)))
     step.gone.push(leaves({ o, cells: [[tx, ty]], effect: 'covers' }));
   else drop(next, at, [lands]);
-  const passed = carried && !swallowed && !shove && !halted ? handOff(next, [at[0] + dx, at[1] + dy], dx, dy, step) : null;
-  if (passed) { step.moved.push(...passed.bodies, ...passed.moved); step.gone.push(...passed.gone); }
 
   const grip = cell(next, tx, ty).grip;
   cell(next, tx, ty).o = NONE;
   cell(next, tx, ty).grip = undefined;
+  const hands = carried && !swallowed && !shove && !halted;
+  const mid = hands && opts.trace ? cloneState(next) : null, strike = mkStep();
+  const passed = hands ? handOff(next, [at[0] + dx, at[1] + dy], dx, dy, strike) : { moved: [], bodies: [], gone: [] };
   if (isMagnet(o)) {
     const rest = shove ? shove.file[0] : at;
     if (cell(next, ...rest).o === o) {
       cell(next, ...rest).grip = grip;
-      magnetResolve(next, ...rest, step, dx, dy);
+      magnetResolve(next, ...rest, hands ? strike : step, dx, dy);
     }
   }
   next.rac = isClearFloor(next, tx, ty) ? { x: tx, y: ty } : { ...s.rac };
-  return andThen(done(next, PUSH, step), passed?.kick, dx, dy);
+  return andThen(hands && opts.trace ? handedOn(s, step, mid, next, strike, passed) : done(next, PUSH, step),
+                 passed.kick, dx, dy);
 }
 
 export function step(s, dir) {

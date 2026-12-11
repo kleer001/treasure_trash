@@ -65,6 +65,8 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   const lane = ter => (x, y) => inGrid(board, x, y) && (cell(board, x, y).ter === ter || cell(board, x, y).glassIn === ter);
   const GROUND_HAS = { water: wet, tar: lane(TAR), grease: lane(GREASE) };
   const GROUND_NAME = { [TAR]: 'tar', [GREASE]: 'grease' };
+  /** What cell `c` lies in: 'water', 'tar' or 'grease', or null for bare floor. */
+  const groundOf = c => (c.water ? 'water' : GROUND_NAME[c.ter] ?? GROUND_NAME[c.glassIn] ?? null);
   /** The pixels, in room px, that `under` (water, tar or grease) draws over cell (x, y)'s floor; none for null.
    *  `has(x, y)` says which cells hold the same. */
   const groundPx = (x, y, under, has = GROUND_HAS[under]) => !under ? []
@@ -212,7 +214,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     tar(x, y) { this.floor(x, y); put(groundPx(x, y, 'tar'), 0, 0); },
     /** `under`: what the glass lies in, 'water', 'tar' or 'grease', or null for bare floor; by default the board's.
      *  `has(x, y)` says which cells hold the same. `look` is the look of the glass. */
-    glass(x, y, under = GROUND_NAME[cell(board, x, y).glassIn] ?? null, has = GROUND_HAS[under], look = GLASS_LOOK) {
+    glass(x, y, under = groundOf(cell(board, x, y)), has = GROUND_HAS[under], look = GLASS_LOOK) {
       const ground = groundPx(x, y, under, has);
       this.floor(x, y); put(ground, 0, 0);
       put(glassCell(x, y, lane(GLASS), look, belowOf(ground)), P(x), P(y));
@@ -270,11 +272,15 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
       return { ...clip, layers: t => clip.layers(t).map(({ kind, foot, px }) => ({ kind, foot, paint: () => put(px, 0, 0) })) };
     },
     /** The clip of a pane breaking from `paneShatter`, each layer's `px` given as `paint()`, and
-     *  `ground(f)` drawing the glass down on its cell's floor. */
+     *  `ground(f)` drawing the glass down over its cell's water, tar or grease, on a floor already drawn. */
     shatter(spec) {
-      const clip = paneShatter({ ...spec, look: GLASS_LOOK });
-      const below = belowOf(groundPx(...spec.to, cell(board, ...spec.to).water ? 'water' : null));
-      return { end: clip.end, ground: f => put(seenOver(clip.ground(f), below, GLASS_LOOK), 0, 0),
+      const clip = paneShatter({ ...spec, look: GLASS_LOOK }), [x, y] = spec.to;
+      const ground = f => {
+        const under = groundPx(x, y, groundOf(cell(board, x, y)));
+        put(under, 0, 0);
+        put(seenOver(clip.ground(f), belowOf(under), GLASS_LOOK), 0, 0);
+      };
+      return { end: clip.end, ground,
         layers: f => clip.layers(f).map(({ kind, foot, px }) => ({ kind, foot, paint: () => put(px, 0, 0) })) };
     },
     pane(x, y) { thing(PANE, x, y); },

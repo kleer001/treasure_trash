@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   explain, moves as movement, arrives as arrival, leaves as removal,
-  CAN_EMPTY, CAN_FULL, TRASH, BAG, WHEELIE, WHEELIE_EMPTY, FURNITURE,
+  CAN_EMPTY, CAN_FULL, TRASH, BAG, WHEELIE, WHEELIE_EMPTY, FURNITURE, TIRE_H,
 } from '../src/rules.js';
 import { laneOf, CART_LANE } from '../src/handles.js';
 import { toState } from '../src/format.js';
 import {
-  stageFrom, applyStep, advance, settle, rollEase, easeOut, pileLook, bump, NUDGE, dressPiles,
+  stageFrom, applyStep, advance, settle, rollEase, easeOut, pileLook, bump, NUDGE, dressPiles, timeline, CELL_MS,
   CART, COUCH, RACCOON,
 } from '../src/stage.js';
 
@@ -404,4 +404,19 @@ test('dressPiles gives each named sprite the seed and scraps of its own pile, in
   assert.deepEqual([stage.sprites[0].seed, stage.sprites[0].scraps], [2, 'y']);
   assert.deepEqual([stage.sprites[2].seed, stage.sprites[2].scraps], [1, 'x']);
   assert.equal(stage.sprites[1].seed, undefined);
+});
+
+test('a thing that rolls down a grate keeps pace with the train it rolls in', () => {
+  const s = S(['@oo----E'], null, ['-----O--']);
+  const r = explain(s, 'r', { trace: true });
+  const [seg] = timeline(r, CELL_MS);
+  const stage = stageFrom(s, 1);
+  applyStep(stage, r.steps[0], r.frames[1].rac);
+  const [rear, front] = of(stage, TIRE_H).sort((a, b) => a.ax - b.ax);
+  assert.equal(front.falls, true);
+  for (const u of [0.2, 0.4]) {
+    advance(stage, u, seg.pace);
+    assert.equal(front.x - front.ax, rear.x - rear.ax, `at ${u}`);
+    assert.equal(front.deflate, 1, `whole at ${u}`);
+  }
 });

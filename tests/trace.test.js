@@ -249,8 +249,7 @@ test('nothing is traced unless it is asked for', () => {
 test('a rug that sets a bicycle going reports the bicycle as a BODY', () => {
   const r = audit('rug', ['-@--------', '-UU-------', '----------', '-Y--------', '-Y--------',
                           '----------', '----------', 'E---------'], 'd');
-  const [step] = r.steps;
-  assert.deepEqual(step.moved, [
+  assert.deepEqual(r.steps.flatMap(st => st.moved), [
     moves({ cells: pieceCells(r.frames[0], 1), lane: BODY_LANE, o: RUG, ref: 1, dx: 0, dy: 1 }),
     moves({ cells: pieceCells(r.frames[0], 0), lane: BODY_LANE,
             o: cell(r.frames[0], 1, 3).o, ref: 0, dx: 0, dy: 3 }),
@@ -277,8 +276,8 @@ test('a grate that takes a BODY takes it in the same lane as everything else', (
                        ['######', '#@----', '#UU---', '#-----', '#O----', '#-----', '#----E', '######'],
                        'd', { water: ['------', '------', '------', '------', '------', '-O----',
                                       '------', '------'] });
-  const tyre = passed.steps[0].moved.find(m => restsOn(m)[1] === 5);
-  assert.deepEqual(passed.steps[0].gone,
+  const tyre = passed.steps[1].moved.find(m => restsOn(m)[1] === 5);
+  assert.deepEqual(passed.steps[1].gone,
                    [leaves({ o: tyre.o, cells: tyre.cells, effect: 'falls' })],
                    'the tyre it handed off to went down the grate');
 });
@@ -332,5 +331,17 @@ test('a container the lane takes goes down whole, however it got there', () => {
     assert.deepEqual(all.filter(sp => sp.o === BAG), [], `${what}: nothing is left on the floor`);
     assert.ok(r.steps.some(st => st.gone.some(g => g.o === CAN_FULL && g.effect === 'falls')),
       `${what}: the can went down`);
+  }
+});
+
+test('a thing that slides or is shoved into another hands its motion on in a beat of its own', () => {
+  for (const [label, grid, water] of [
+    ['slide', ['@c--o---E'], ['--%%-----']],
+    ['body', ['-@--------', '-UU-------', '----------', '-Y--------', '-Y--------', '----------', '----------', 'E---------'], null],
+  ]) {
+    const r = audit(label, grid, label === 'slide' ? 'r' : 'd', water ? { water } : {});
+    assert.equal(r.steps.length, 2, label);
+    const [own, passed] = r.steps.map(st => new Set(st.moved.map(m => m.o)));
+    assert.ok([...passed].every(o => !own.has(o)), `${label}: the struck thing waits for the hit`);
   }
 });

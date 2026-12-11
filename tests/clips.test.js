@@ -264,3 +264,21 @@ test('a sponge soaks from when it lands, its puddle drains into it, and moving o
   assert.equal(clips.anyLive(), false);
   assert.equal(clips.soakOf(sp), 1);
 });
+
+test('glass broken onto tar or grease draws that ground under it the whole time it falls', () => {
+  for (const [lane, draw] of [['T', 'tar'], ['%', 'grease']]) {
+    const before = toState({ id: 'g', grid: ['@g--E'], water: [`--${lane}--`] });
+    const after = explain(before, 'r').next;
+    SP.setBoard(before);
+    ctx.out = []; SP.floor(2, 0);
+    const floor = ctx.out.length;
+    ctx.out = []; SP[draw](2, 0);
+    const ground = ctx.out.slice(floor);
+    const clip = SP.shatter({ dir: 'r', from: [1, 0], to: [2, 0], has: (x, y) => x === 2 && y === 0 });
+    for (const [board, f] of [[before, 0], [after, clip.end]]) {
+      SP.setBoard(board);
+      ctx.out = []; clip.ground(f);
+      assert.deepEqual(ctx.out.slice(0, ground.length), ground, `${draw} at frame ${f}`);
+    }
+  }
+});

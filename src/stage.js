@@ -320,7 +320,7 @@ export function applyStep(stage, step, racTo = null, board = null) {
   for (const sp of stage.sprites) sp.handle = spriteHandle(sp);
 }
 
-/** A falling sprite finishes its travel at this share of the beat, then drops. */
+/** A falling sprite that does not roll finishes its travel at this share of the beat, then drops. */
 const FALL_AT = 1 / 3;
 
 /** The ground changes once the trash has crossed into the canal, so the water answers the trash. */
@@ -353,12 +353,14 @@ export function advance(stage, u, cells = 0) {
       sp.soak = fly;
       sp.fill = clamp((u - FILL_AT) / (1 - FILL_AT), 0, 1);
     }
-    // A falling sprite keeps its full size on the way, or it would read as vanishing.
+    // A falling sprite keeps its full size on the way, or it would read as vanishing. A rolling
+    // one travels at the pace of the beat, so it arrives with whatever it rolled beside.
     if (sp.falls) {
-      const fly = Math.min(1, u / FALL_AT);
+      const arrive = cells && d && d < cells ? d / cells : FALL_AT;
+      const fly = Math.min(1, u / arrive);
       sp.x = sp.ax + (sp.tx - sp.ax) * fly;
       sp.y = sp.ay + (sp.ty - sp.ay) * fly;
-      sp.deflate = clamp((1 - u) / (1 - FALL_AT), 0, 1);
+      sp.deflate = clamp((1 - u) / (1 - arrive), 0, 1);
     }
   }
 }
@@ -469,8 +471,7 @@ export function timeline(r, cellTime) {
       const it = entry(i++);
       const roll = it.step.impact === true || dist(it.step) > 1;
       const beats = (roll ? dist(it.step) : 1) + (drops(it.step) ? 2 : 0);
-      segs.push({ items: [it], cells: dist(it.step), dur: beats * cellTime,
-                  roll, pace: roll ? dist(it.step) : 0 });
+      segs.push({ items: [it], cells: beats, dur: beats * cellTime, roll, pace: roll ? beats : 0 });
     }
   }
   return segs;
