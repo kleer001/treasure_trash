@@ -258,9 +258,8 @@ export function drawerSprite(face, out) {
   return { ...o, px, raised: { at: new Set(moved.map((_, i) => first + i)), lift: o.raised.lift } };
 }
 
-/** The drawer's keys, `[frame, value, ease]`, in 60 Hz frames from the blow: the raccoon's slam, or the moment a
- *  rolled thing comes to rest against the cabinet. `out` is how far out the drawer is, 0 shut and 1 fully out;
- *  `jolt` is how many px the cabinet is knocked along the shove. */
+/** The drawer's keys, `[frame, value, ease]`, in 60 Hz frames from the blow. `out` is how far out the drawer is,
+ *  0 shut and 1 fully out; `jolt` is how many px the cabinet is knocked along the shove. */
 export const DRAWER = {
   open: { out: [[0, 0], [4, 1, 'line'], [6, 0.92, 'out'], [9, 1, 'smooth']],
     jolt: [[0, 0], [1, 1, 'line'], [3, 0, 'out'], [4, 0, 'line'], [5, 1, 'line'], [7, 0, 'out']] },

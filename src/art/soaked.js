@@ -9,8 +9,7 @@ import { C } from './flight.js';
 import { LOOKS, slickCell, reachOf, cutRound } from './slick.js';
 import { PUDDLE } from './water.js';
 
-/** How many 60 Hz frames each soak takes: the sheet's from the start of its move, the sponge's from
- *  when it lands. */
+/** How many 60 Hz frames each soak takes. */
 export const SOAK = { cardboard: 45, sponge: 30 };
 /** How far a soak of `len` frames has gone `f` frames from its start, 0 to 1. */
 export const soakAt = (len, f) => clamp(f / len, 0, 1);

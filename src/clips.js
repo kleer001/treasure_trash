@@ -57,8 +57,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   // Whether a thing the step moves comes to rest on cell (x, y).
   const arrivesAt = (step, [x, y]) => step.moved.some(m => m.cells.some(([cx, cy]) => cx + m.dx === x && cy + m.dy === y));
 
-  // The clip draws the pane and the glass it breaks into, and lays their ground while it plays. A
-  // pane broken by a thing that travels into it waits for it to arrive, at the end of the beat of `frames`.
+  // The clip draws the pane and the glass it breaks into, and lays their ground while it plays.
   function noteBreak(step, after, frames) {
     for (const gone of step.gone.filter(g => g.o === PANE)) {
       const [fx, fy] = gone.cells[0];
@@ -83,8 +82,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   }
 
   // The clip draws the cabinet a step opens or shuts, and hides the drawings the step swaps for it.
-  // A shut that moves the cabinet slides it on as the drawer goes in. An opening by a thing that
-  // travels to rest against the back waits for it to arrive, at the end of the beat of `frames`.
+  // A shut that moves the cabinet slides it on as the drawer goes in.
   function noteDrawer(step, frames) {
     const e = step.spawned.find(e => cabinetFace(e.o));
     const sp = e && sprites().find(s => s.handle === e.handle && !s.spent);
@@ -99,7 +97,6 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       end: drawerEnd(DRAWER, open ? 'open' : 'shut') });
   }
 
-  // A sheet soaks from the start of its move and a sponge from when it lands, at the end of the beat of `frames`.
   function noteSoak(step, after, frames) {
     for (const sp of sprites().filter(s => s.covers && s.covering && !soaks.some(k => k.sp === s)))
       soaks.push({ of: 'cardboard', sp, at: [sp.tx, sp.ty], under: sp.under, t0: clock(), len: SOAK.cardboard });
