@@ -4,6 +4,7 @@ import { press, moveStart, moveStop, travelAt } from './art/press.js';
 import { FRAME_MS } from './art/timing.js';
 import { RECOVERIES } from './art/cartoon.js';
 import { tearPress } from './art/bagRip.js';
+import { PARTS, markAt, markEnd } from './art/refusal.js';
 import { LOOK as DOOR } from './art/door.js';
 import { advance, applyStep, easeOut, rollEase, settle, stageFrom, timeline, face, CELL_MS } from './stage.js';
 
@@ -21,6 +22,8 @@ const FX = {
  */
 export function createMotion({ clips, pixel, state, clock, since, kick, onFlash }){
   let fx = null, fxSeen = new Set();
+  // The red mark on what refused him. `t0` is when he reaches it.
+  let mark = null;
   // Driven by what the rules REPORT moved, not by diffing two boards. A diff cannot tell a piece
   // that moved from one that appeared in its place. `stage` owns the objects and their fractional
   // positions, `timeline` cuts the traced action into segments, and this only keeps the clock.
@@ -42,6 +45,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     fxSeen.add(key);
     fx = { kind, dx, dy, bx:tx, by:ty, showBurst: kind==='tear',
            cells: kind==='tear' ? fan(tx,ty,dx,dy) : [], blame:r.blame, t0:clock(), beeped:false };
+    mark = { t0: fx.t0 + FX[kind].lunge + FX[kind].burst };
     kick();
   }
   function fxPhase(){
@@ -53,6 +57,8 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     if(e < t4){ const k = 1-(e-t3)/d.rewind; return { lunge:k, burst:k, flash:0 }; }
     return null;                                 // done
   }
+
+  const markFrame = () => since(mark.t0) / FRAME_MS;
 
   function startPose(act, dir, from, stay){
     if(!pixel) return;
@@ -147,7 +153,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     // Cutting an action short still has to LAND it: the board was committed the moment the shove
     // was legal, so the stage has to be walked through whatever steps are left or it would keep
     // drawing pieces on cells they have already left.
-    cancel(){ fx = null; pose = null; if(anim){ landMv(); busy = false; } },
+    cancel(){ fx = null; mark = null; pose = null; if(anim){ landMv(); busy = false; } },
     /** The stage built fresh from the board in hand. `seed` deals the draw seeds. */
     rest(seed, decor){ anim = null; board = state(); stage = stageFrom(state(), seed, decor); },
     /** Puts back a stage kept from before a move. */
@@ -160,6 +166,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
         if(ph && ph.flash && !fx.beeped){ fx.beeped = true; onFlash(); }
         if(!ph) fx = null;
       }
+      if(mark && markFrame() >= markEnd()) mark = null;
       if(anim && !stepMv()){ anim = null; busy = false; }
       if(pose && poseAt() >= pose.segs.at(-1).t1) pose = null;
     },
@@ -174,10 +181,10 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     /** A press came while a move plays. */
     markBusy(){ busy = true; },
     /** Whether anything here still changes. `shimmer` also counts the lit door, which never stops. */
-    live({ shimmer = false } = {}){ return !!(anim || pose || fx || (shimmer ? doorLive() : rolling())); },
+    live({ shimmer = false } = {}){ return !!(anim || pose || fx || mark || (shimmer ? doorLive() : rolling())); },
     /** What the painter needs of the action in play. */
     view(){
-      return { fx, ph: fx ? fxPhase() : null, pose: pose && { ...pose, at: poseAt() },
+      return { fx, ph: fx ? fxPhase() : null, mark: mark ? Object.fromEntries(PARTS.map(p => [p, markAt(p, markFrame())])) : null, pose: pose && { ...pose, at: poseAt() },
         door: pixel ? doorRoll() : null };
     },
     get stage(){ return stage; },

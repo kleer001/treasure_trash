@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Refusal mark</title>
+<link rel="stylesheet" href="trash/knobs.css">
+<style>
+.scenes { display: grid; grid-template-columns: repeat(2, max-content); gap: 18px 22px; }
+figure { margin: 0; }
+figcaption { color: #6b6b66; font-size: 13px; margin-top: 4px; }
+.play { font-size: 18px; padding: 6px 22px; justify-self: start; }
+</style>
+</head>
+<body>
+<div class="scenes" id="scenes"></div>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { explain } from '../../src/rules.js';
+import { createClips } from '../../src/clips.js';
+import { createMotion } from '../../src/motion.js';
+import { createBoardPaint } from '../../src/boardPaint.js';
+import { FRAME_MS } from '../../src/art/timing.js';
+import { REFUSAL } from '../../src/art/refusal.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, sliders, switches, choice, resetOf, resetAll, zoom, autosaver } from './trash/knobs.js';
+
+// The cells a refusal marks most in play, each pressed into from the right.
+const SCENES = [
+  { name: 'wall', grid: ['--#-E', '--#@-', '--#--'] },
+  { name: 'trash pile', grid: ['----E', '--x@-', '-----'] },
+  { name: 'exit', grid: ['-----', '-Ec@-', '-----'], at: [1, 1] },
+  { name: 'water', grid: ['----E', '---@-', '-----'], water: ['--~--', '--~--', '--~--'] },
+  { name: 'broken glass', grid: ['----E', '---@-', '-----'], water: ['-----', '--*--', '-----'] },
+  { name: 'bin in a tear\'s way', grid: ['--b-E', '--$@-', '-----'], at: [2, 0] },
+  { name: 'jug on water', grid: ['----E', '--i@-', '-----'], water: ['--~--', '--~--', '--~--'] },
+];
+const DIR = 'l', TWOS = 2 * FRAME_MS;
+
+const KEY = 'trash-refusal';
+// A saved timing for the whole mark becomes the timing of each part.
+try {
+  const old = JSON.parse(localStorage.getItem(KEY) || '{}');
+  if ('in' in old) {
+    for (const part of ['cross', 'square']) for (const k of ['in', 'hold', 'out'])
+      if (k in old) old[part + k[0].toUpperCase() + k.slice(1)] = old[k];
+    for (const k of ['in', 'hold', 'out']) delete old[k];
+    localStorage.setItem(KEY, JSON.stringify(old));
+  }
+} catch {}
+const D = { ...REFUSAL, zoom: 3, speed: 100, loop: true, still: false, move: 'first time' }, s = load(KEY, D);
+
+let now = 0;
+const clock = () => now, since = t0 => Math.floor((now - t0) / TWOS) * TWOS;
+const art = await loadPixelArt(new URL('../../src/art/', import.meta.url));
+
+const scenes = SCENES.map((sc, i) => {
+  const board = toState({ id: sc.name, grid: sc.grid, water: sc.water });
+  const r = explain(board, DIR, { trace: true });
+  const at = sc.at ?? [board.rac.x - 1, board.rac.y];
+  if (r.ok || !r.blame.some(([x, y]) => x === at[0] && y === at[1]))
+    throw new Error(`${sc.name}: a press ${DIR} must be refused with ${at} blamed, got ${JSON.stringify(r)}`);
+  const room = el('canvas', { width: board.cols * C, height: board.rows * C }), ctx = room.getContext('2d');
+  const SP = createPixelSprites({ ctx, art });
+  let motion = null;
+  const clips = createClips({ pixel: true, art: SP, stage: () => motion.stage, clock, since, frame: FRAME_MS });
+  motion = createMotion({ clips, pixel: true, state: () => board, clock, since, kick, onFlash() {} });
+  motion.rest(i + 1, null);
+  const painter = createBoardPaint({ ctx, art: SP, clips, cs: C, pad: 9, pixel: true });
+  const view = el('canvas');
+  document.getElementById('scenes').append(el('figure', {}, [view, el('figcaption', { textContent: sc.name })]));
+  const blocked = { cells: r.blame, reason: r.reason, dir: DIR };
+  return {
+    play() {
+      motion.cancel(); motion.newRoom();
+      if (s.move === 'again') { motion.refuse(DIR, r); motion.cancel(); }
+      motion.refuse(DIR, r);
+    },
+    draw() {
+      motion.step(); clips.prune(); motion.syncDoor();
+      const v = motion.view();
+      painter.paint({ state: board, board: motion.board, stage: motion.stage, sprites: motion.stage.sprites, ...v,
+        mark: s.still ? { cross: 1, square: 1 } : v.mark, moving: motion.moving, armed: null, blocked, fan: false,
+        w: room.width, h: room.height, cs: C, leaving: null, leave: null, wall: null });
+      view.width = room.width * s.zoom; view.height = room.height * s.zoom;
+      const g = view.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(room, 0, 0, view.width, view.height);
+    },
+    live: () => motion.live(),
+  };
+});
+
+let raf = 0, last = 0, rest = 0;
+function kick() { raf ||= requestAnimationFrame(tick); }
+function tick(t) {
+  raf = 0;
+  const dt = last ? Math.min(t - last, 100) : 0;
+  last = t;
+  now += dt * s.speed / 100;
+  for (const sc of scenes) sc.draw();
+  const live = scenes.some(sc => sc.live());
+  if (!live && s.loop) {
+    rest += dt;
+    if (rest >= 700) { rest = 0; playAll(); }
+  }
+  if (live || s.loop) kick(); else last = 0;
+}
+function playAll() { for (const sc of scenes) sc.play(); kick(); }
+
+const side = document.getElementById('side');
+const change = () => {
+  for (const k in REFUSAL) REFUSAL[k] = s[k];
+  save(KEY, s); for (const sc of scenes) sc.draw(); kick(); autosave();
+};
+const b = bind(s, D, change);
+
+/** Appends a colour pick bound by `b` to the `#rrggbb` in `s[key]`. */
+function paint(root, label, key) {
+  const pick = el('input', { type: 'color' }), show = () => { pick.value = s[key]; };
+  pick.oninput = () => { s[key] = pick.value; b.change(); };
+  show();
+  root.append(el('div', { className: 'pick' }, [el('span', { textContent: label }), pick, resetOf(b, key, show)]));
+}
+
+side.append(el('button', { className: 'play', textContent: '▶ play', onclick: playAll }));
+switches(side, 'playback', [['loop', 'loop'], ['still', 'hold the mark']], b);
+choice(side, 'his move', 'move', ['first time', 'again'], b);
+sliders(side, null, [
+  ['speed', 'speed %', 10, 100, 5, 'How fast the scenes play. 100 is game speed. Lower plays in slow motion.'],
+], b);
+
+/** Appends the fade-in, hold and fade-out sliders of `part` of the mark, under the title `title`. */
+function timing(title, part, name) {
+  sliders(side, title, [
+    [`${part}In`, 'fade in frames', 1, 20, 1, `Time the ${name} takes to fade in, in 60 Hz frames. It starts when he reaches the thing. Low pops it in at once.`],
+    [`${part}Hold`, 'hold frames', 0, 40, 1, `Time the ${name} stays at full strength, in 60 Hz frames. Higher keeps it up longer. 0 fades out at once.`],
+    [`${part}Out`, 'fade out frames', 1, 40, 1, `Time the ${name} takes to fade away, in 60 Hz frames. Higher is a slower fade. Low drops it at once.`],
+  ], b);
+}
+
+side.append(el('div', { className: 'group', textContent: 'X' }));
+choice(side, 'style', 'style', ['stroke', 'pixel'], b);
+sliders(side, null, [
+  ['crossAlpha', 'strength %', 0, 100, 5, 'How solid the X is. 100 is fully solid. 0 hides the X.'],
+  ['size', 'size %', 10, 100, 2, 'Width of the X, as a share of the cell. Higher reaches the cell edges. Low is a small X in the middle.'],
+  ['width', 'thickness px', 1, 12, 1, 'Thickness of each line of the X, in art pixels. Higher is bolder. 1 is a thin line.'],
+  ['outline', 'outline px', 0, 4, 1, 'Dark edge around the X, in art pixels. It helps the X show on red or dark things. 0 has no edge.'],
+], b);
+paint(side, 'X colour', 'cross');
+paint(side, 'outline colour', 'ink');
+timing('X timing', 'cross', 'X');
+
+sliders(side, 'square', [
+  ['squareAlpha', 'strength %', 0, 100, 5, 'How solid the square is, tint and border together. 100 is full strength. 0 hides the square.'],
+  ['tint', 'tint %', 0, 100, 2, 'Strength of the colour laid over the whole cell. Higher hides more of what is under it. 0 has no tint.'],
+  ['border', 'border px', 0, 8, 1, 'Width of the frame around the cell, in art pixels. Higher is a thicker frame. 0 has no frame.'],
+], b);
+paint(side, 'tint colour', 'tintColour');
+paint(side, 'border colour', 'borderColour');
+timing('square timing', 'square', 'square');
+
+zoom(side, b);
+resetAll(side, b);
+const autosave = autosaver(side, 'refusal', () => s);
+change();
+playAll();
+</script>
+</body>
+</html>

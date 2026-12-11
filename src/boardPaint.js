@@ -6,6 +6,7 @@ import {
 import { drawOccupant, exitArrowDir, PALETTE as C } from './sprites.js';
 import { segAt, travelAt } from './art/press.js';
 import { radians } from './art/timing.js';
+import { REFUSAL } from './art/refusal.js';
 import { BAYER } from './art/spread.js';
 import { createCompositor } from './compositor.js';
 import { P } from './wipe.js';
@@ -19,10 +20,11 @@ const bandOf = sp => sp.kind === COUCH ? 0 : sp.kind === CART ? 1
  * `art` is the sprite set, `clips` the clip player, `cs` the cell size and `pad` the margin a sprite
  * may draw past its cell, both in canvas px.
  *
- * A frame is `{ state, board, sprites, fx, ph, moving, armed, blocked, fan, w, h, cs, pose, door,
- * leaving, leave, wall }`: `fan` is whether the room shows where a tear lands; `pose` is his press
- * pose with `at`, its frame; `door` the door's roll; `leaving` how far gone he is on a win and
- * `leave` how he goes; `wall(ctx, f)` draws the wipe.
+ * A frame is `{ state, board, sprites, fx, ph, mark, moving, armed, blocked, fan, w, h, cs, pose,
+ * door, leaving, leave, wall }`: `mark` is how far each part of the refusal mark has faded in, as
+ * `{ cross, square }` from 0 to 1, or null; `fan` is whether the room shows where a tear lands;
+ * `pose` is his press pose with `at`, its frame; `door` the door's roll; `leaving` how far gone he
+ * is on a win and `leave` how he goes; `wall(ctx, f)` draws the wipe.
  */
 export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL }){
   const CANF = CAN_FULL, CANE = CAN_EMPTY;
@@ -167,18 +169,34 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     ctx.strokeRect(x*CS+3,y*CS+3,CS-6,CS-6); ctx.setLineDash([]);
     ctx.restore();
   }
-  function drawBlocked(x,y){
-    const x0=px(x), y0=px(y);
-    ctx.save();
-    ctx.fillStyle="rgba(255,75,62,.42)"; ctx.fillRect(x0+1,y0+1,CS-2,CS-2);
-    ctx.strokeStyle=C.red; ctx.lineWidth=4; ctx.strokeRect(x0+3,y0+3,CS-6,CS-6);
-    ctx.lineCap="round"; ctx.lineWidth=7; ctx.strokeStyle="#c8321f";
-    const m=CS*0.30;
+  // The cross is two diagonals from `a` to `b` px into the cell: lines, or squares `w` px on a side.
+  function cross(x0,y0,a,b,w,colour){
+    if(REFUSAL.style==='pixel'){
+      ctx.fillStyle=colour;
+      for(let i=Math.round(a-w/2); i<=Math.round(b-w/2); i++){
+        ctx.fillRect(x0+i,y0+i,w,w); ctx.fillRect(x0+CS-i-w,y0+i,w,w);
+      }
+      return;
+    }
+    ctx.lineCap="round"; ctx.lineWidth=w; ctx.strokeStyle=colour;
     ctx.beginPath();
-    ctx.moveTo(x0+m,y0+m); ctx.lineTo(x0+CS-m,y0+CS-m);
-    ctx.moveTo(x0+CS-m,y0+m); ctx.lineTo(x0+m,y0+CS-m);
+    ctx.moveTo(x0+a,y0+a); ctx.lineTo(x0+b,y0+b);
+    ctx.moveTo(x0+b,y0+a); ctx.lineTo(x0+a,y0+b);
     ctx.stroke();
-    ctx.restore();
+  }
+  // Draws `paint()` at `pct` % of the strength it would have.
+  function faded(pct, paint){ ctx.save(); ctx.globalAlpha*=pct/100; paint(); ctx.restore(); }
+  // `m` is how far each part of the mark has faded in, 0 to 1, as `{ cross, square }`.
+  function drawBlocked(x,y,m){
+    const L=REFUSAL, x0=px(x), y0=px(y), a=CS*(100-L.size)/200, b=CS-a;
+    faded(m.square*L.squareAlpha, ()=>{
+      faded(L.tint, ()=>{ ctx.fillStyle=L.tintColour; ctx.fillRect(x0+1,y0+1,CS-2,CS-2); });
+      if(L.border){ ctx.strokeStyle=L.borderColour; ctx.lineWidth=L.border; ctx.strokeRect(x0+1+L.border/2,y0+1+L.border/2,CS-2-L.border,CS-2-L.border); }
+    });
+    faded(m.cross*L.crossAlpha, ()=>{
+      if(L.outline) cross(x0,y0,a,b,L.width+2*L.outline,L.ink);
+      cross(x0,y0,a,b,L.width,L.cross);
+    });
   }
   // Off the grid there is no cell to paint, so the wall of the alley itself is marked.
   function drawEdgeBar(x,y,dir){
@@ -260,13 +278,12 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
 
     { name:'fan', draw:(ctx,f)=>{
       const s=f.state, cs=f.cs;
-      const red = new Set((f.blocked?.cells ?? []).map(([x,y])=>`${x},${y}`));
       for(const dir of (!f.fan || f.ph || f.moving ? [] : f.armed ? [f.armed] : ['u','d','l','r'])){
         const [dx,dy]=DIRS[dir];
         const bx=s.rac.x+dx, by=s.rac.y+dy;
         if(!inGrid(s,bx,by) || cell(s,bx,by).o!==BAG) continue;
         for(const [fx,fy] of fan(bx,by,dx,dy)){
-          if(!inGrid(s,fx,fy) || red.has(`${fx},${fy}`)) continue;
+          if(!inGrid(s,fx,fy)) continue;
           ctx.fillStyle="rgba(255,207,0,.45)";
           ctx.fillRect(fx*cs+1,fy*cs+1,cs-2,cs-2);
           ctx.strokeStyle="rgba(224,170,0,.85)"; ctx.lineWidth=2;
@@ -288,9 +305,9 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
 
     { name:'blocked', draw:(ctx,f)=>{
       const b=f.blocked;
-      if(!b || (f.ph && !f.ph.flash)) return;
-      for(const [bx,by] of b.cells) drawBlocked(bx,by);
-      if(!b.cells.length) drawEdgeBar(f.state.rac.x, f.state.rac.y, b.dir);
+      if(!b || !f.mark) return;
+      for(const [bx,by] of b.cells) drawBlocked(bx,by,f.mark);
+      if(!b.cells.length) faded(100*Math.max(f.mark.cross, f.mark.square), ()=>drawEdgeBar(f.state.rac.x, f.state.rac.y, b.dir));
     }},
 
     { name:'wipe', draw:(ctx,f)=>{ if(f.wall && !PIXEL) f.wall(ctx, f); } },
