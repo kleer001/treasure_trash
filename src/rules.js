@@ -795,7 +795,13 @@ function handOff(next, from, dx, dy, step) {
       caught = fieldTakes(next, there, os, dx, dy, left);
       if (tarred || caught || there.some(q => isGrate(cell(next, ...q)))) break;
     }
-    if (j === 0) break;
+    if (j === 0) {
+      const hit = blockedCells(next, own, dx, dy, dx, dy, false);
+      const onto = hit.length && inGrid(next, ...hit[0]) ? cellKeys(bodyCells(next, hit[0])) : null;
+      if (!onto || hit.some(([x, y]) => !onto.has(`${x},${y}`))) break;
+      p = hit[0];
+      continue;
+    }
     letGo(next, own);
     const { was, landed, takes, swallowed } = rollBy(next, own, j * dx, j * dy, 'rolled');
     halted = swallowed || tarred || caught;
