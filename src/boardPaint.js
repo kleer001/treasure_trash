@@ -167,21 +167,6 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     ctx.strokeRect(x*CS+3,y*CS+3,CS-6,CS-6); ctx.setLineDash([]);
     ctx.restore();
   }
-  function drawAim(x,y,dx,dy){
-    const x0=px(x), y0=px(y), cx=x0+CS/2, cy=y0+CS/2;
-    ctx.save();
-    ctx.strokeStyle="#e0aa00"; ctx.lineWidth=4; ctx.setLineDash([7,5]);
-    ctx.strokeRect(x0+3,y0+3,CS-6,CS-6); ctx.setLineDash([]);
-    ctx.strokeStyle="#e0aa00"; ctx.lineWidth=5; ctx.lineCap="round"; ctx.lineJoin="round";
-    const a=CS*0.24;
-    ctx.beginPath();
-    ctx.moveTo(cx-dx*a, cy-dy*a); ctx.lineTo(cx+dx*a, cy+dy*a);
-    ctx.moveTo(cx+dx*a-(dx+dy)*8, cy+dy*a-(dy+dx)*8);
-    ctx.lineTo(cx+dx*a, cy+dy*a);
-    ctx.lineTo(cx+dx*a-(dx-dy)*8, cy+dy*a-(dy-dx)*8);
-    ctx.stroke();
-    ctx.restore();
-  }
   function drawBlocked(x,y){
     const x0=px(x), y0=px(y);
     ctx.save();
@@ -295,12 +280,10 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
       const s=f.state;
       const [dx,dy]=DIRS[f.armed];
       const ax=s.rac.x+dx, ay=s.rac.y+dy, o=cell(s,ax,ay).o;
-      // A pending push shows its landing cells. A pending tear shows its fan.
       if(o===CANE||o===CANF){
         drawLanding(s, ax+dx, ay+dy);
         if(o===CANF) drawLanding(s, ax+2*dx, ay+2*dy);
       }
-      drawAim(ax, ay, dx, dy);
     }},
 
     { name:'blocked', draw:(ctx,f)=>{
