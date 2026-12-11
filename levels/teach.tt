@@ -31,6 +31,7 @@
 :teach  the exit waits on the bags
 :gate   kind tear
 :arm    on
+:fan    on
 :par    3
 :traps  0
 :solves 1
@@ -84,6 +85,7 @@
 :teach  the trash lands away from you, and it stays
 :gate   kind tear
 :arm    on
+:fan    on
 :par    5
 :traps  0
 :solves 1
@@ -102,6 +104,7 @@
 :teach  undo and restart
 :gate   none
 :arm    on
+:fan    on
 :par    3
 :traps  4
 :solves 1
@@ -138,6 +141,7 @@
 :teach  a spent can is not something the exit waits for
 :gate   kind tear
 :arm    on
+:fan    on
 :par    3
 :traps  2
 :solves 1

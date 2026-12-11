@@ -19,9 +19,10 @@ const bandOf = sp => sp.kind === COUCH ? 0 : sp.kind === CART ? 1
  * `art` is the sprite set, `clips` the clip player, `cs` the cell size and `pad` the margin a sprite
  * may draw past its cell, both in canvas px.
  *
- * A frame is `{ state, board, sprites, fx, ph, moving, armed, blocked, w, h, cs, pose, door,
- * leaving, leave, wall }`: `pose` is his press pose with `at`, its frame; `door` the door's roll;
- * `leaving` how far gone he is on a win and `leave` how he goes; `wall(ctx, f)` draws the wipe.
+ * A frame is `{ state, board, sprites, fx, ph, moving, armed, blocked, fan, w, h, cs, pose, door,
+ * leaving, leave, wall }`: `fan` is whether the room shows where a tear lands; `pose` is his press
+ * pose with `at`, its frame; `door` the door's roll; `leaving` how far gone he is on a win and
+ * `leave` how he goes; `wall(ctx, f)` draws the wipe.
  */
 export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL }){
   const CANF = CAN_FULL, CANE = CAN_EMPTY;
@@ -275,7 +276,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     { name:'fan', draw:(ctx,f)=>{
       const s=f.state, cs=f.cs;
       const red = new Set((f.blocked?.cells ?? []).map(([x,y])=>`${x},${y}`));
-      for(const dir of (f.ph || f.moving ? [] : f.armed ? [f.armed] : ['u','d','l','r'])){
+      for(const dir of (!f.fan || f.ph || f.moving ? [] : f.armed ? [f.armed] : ['u','d','l','r'])){
         const [dx,dy]=DIRS[dir];
         const bx=s.rac.x+dx, by=s.rac.y+dy;
         if(!inGrid(s,bx,by) || cell(s,bx,by).o!==BAG) continue;

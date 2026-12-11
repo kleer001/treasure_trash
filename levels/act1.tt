@@ -28,6 +28,7 @@
 :name   Pounce
 :teach  directional pounce, the fan, permanent mess
 :arm    on
+:fan    on
 :par    4
 :traps  0
 :solves 1
@@ -89,6 +90,7 @@ E--
 :name   Recycling Day
 :teach  the recycle bin — shifting it costs you a cell of floor, and only one way is legal
 :arm    on
+:fan    on
 :par    6
 :traps  0
 :solves 1
@@ -238,6 +240,7 @@ E$---@
 :name   Wet Paws
 :teach  water — he won't cross it, but he'll walk on what he throws in it
 :arm    on
+:fan    on
 :par    7
 :traps  0
 :solves 1
@@ -285,6 +288,7 @@ E$---@
 :name   Wet the Landing
 :teach  the water jug — wet the cell your own fan is about to hit, and the trash lands as floor
 :arm    on
+:fan    on
 :par    6
 :traps  21
 :solves 1
@@ -301,6 +305,7 @@ E$---@
 :name   Both Ends
 :teach  furniture — it spans cells, so both ends need room, and it is cheapest along its own length
 :arm    on
+:fan    on
 :par    7
 :traps  0
 :solves 1
@@ -316,6 +321,7 @@ E$---@
 :name   Out of the Way
 :teach  a skateboard rolls until something stops it, and he follows it on
 :arm    on
+:fan    on
 :par    6
 :traps  0
 :solves 1

@@ -37,7 +37,7 @@ Line-oriented. `;` starts a comment, `:` starts a directive, and everything insi
 | `:pack` `:format` | text | file-level metadata, before the first `:level` |
 | `:level` | text | starts a level; the value is its id |
 | `:name` `:teach` `:note` | text | documentation |
-| `:arm` | `on`/`off` | default off |
+| `:arm` `:fan` | `on`/`off` | default off |
 | `:gate` | `none`, `kind push\|tear\|move`, or `erase`/`wall`/`dry` then `x,y` cells | what covers the room's lesson |
 | `:par` | int | solve length. Checked by `verify.mjs` |
 | `:traps` | int | Checked by `verify.mjs` |
