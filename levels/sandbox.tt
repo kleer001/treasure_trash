@@ -169,3 +169,26 @@
 -----------------------------
 -----------------------------
 :end
+
+:level  S3
+:name   Hits along a line
+:teach  a hit into a line of rolling things: against a pane, against a wall, through mixed things, with a can in it, and up and down; one case to a bay
+:par    16
+:solve  rrrrrrrrrrrrrrrr
+:note   A sandbox: its par is a walk to the open exit, not a solution. Each walled bay is one case to push.
+:grid
+###################
+#@---------------E#
+#------------#-O###
+#-o--oog-----#--###
+#-############--###
+#------------#-O###
+#-o--oo#######-O###
+#-############--###
+#------------#--###
+#-o--who---g-#--###
+#-############-g###
+#------------#--###
+#-o--co---g--#--###
+###################
+:end
