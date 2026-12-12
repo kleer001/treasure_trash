@@ -45,9 +45,7 @@ export const SET_TOP_MIN = 18;
 function keep(s, r, parMin) {
   if (r.par === null) return false;
   if (r.par < parMin || r.par > PAR_MAX) return false;
-  const bags = bagsLeft(s);
-  if (bags < 1) return false;
-  if (packRefuses(bags, r.silentTraps, r.exitRefusals)) return false;
+  if (packRefuses(bagsLeft(s), r.silentTraps, r.exitRefusals)) return false;
   return hasTrap(r.traps);
 }
 
