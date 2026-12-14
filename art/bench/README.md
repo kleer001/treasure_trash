@@ -16,6 +16,7 @@ Run `./run.sh`, then open a page under `/art/bench/`.
 | `can.html` | The trash can: upright with a bag in it. |
 | `jug.html` | The water jug: upright and full. |
 | `pane.html` | The glass pane. |
+| `magnet.html` | The magnet: its two kinds in each facing, with the letters on the tips. |
 | `water.html` | Trash on water: a bag torn beside a canal. |
 | `crossing.html` | The crossing's edge: how far it breaks up into the open water it meets, and in what pattern. The Trash on Water bench reads these settings. |
 | `rest.html` | Things at rest in the water: how low they sit, the murk under the waterline, the glint, a contact line and a reflection. The Landing and Wake page reads these settings. |

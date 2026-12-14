@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Magnet poles</title>
+<link rel="stylesheet" href="trash/knobs.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { magnetViews } from '../../src/art/magnet.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, zoom, autosaver } from './trash/knobs.js';
+
+const KEY = 'trash-magnet', D = { zoom: 3 }, s = load(KEY, D);
+const board = toState({ id: 'magnet', grid: ['@-------E', '---------', '---------', '---------', '---------'] });
+const room = el('canvas', { width: board.cols * C, height: board.rows * C }), ctx = room.getContext('2d');
+const SP = createPixelSprites({ ctx, art: await loadPixelArt(new URL('../../src/art/', import.meta.url)) });
+for (let y = 0; y < board.rows; y++) for (let x = 0; x < board.cols; x++) SP.floor(x, y);
+['S', 'N'].forEach((left, row) => [...'udlr'].forEach((face, i) => {
+  const m = magnetViews(left)[face], x0 = (1 + 2 * i) * C + Math.floor((C - m.w) / 2), y0 = (1 + 2 * row) * C + C - m.h - 1;
+  for (const [x, y, c] of m.px) { ctx.fillStyle = c; ctx.fillRect(x0 + x, y0 + y, 1, 1); }
+}));
+
+const view = document.getElementById('view'), side = document.getElementById('side');
+function draw() {
+  view.width = room.width * s.zoom; view.height = room.height * s.zoom;
+  const g = view.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(room, 0, 0, view.width, view.height);
+}
+zoom(side, bind(s, D, () => { save(KEY, s); draw(); autosave(); }));
+const autosave = autosaver(side, 'magnet', () => s);
+draw();
+autosave();
+</script>
+</body>
+</html>
