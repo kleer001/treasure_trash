@@ -41,6 +41,27 @@ test('a full bin sheds from the back of the train, where the only free cell is',
   assert.equal((after.match(/w/g) ?? []).length, 1, 'and one of the bins is now empty');
 });
 
+test('a full bin drops its bag behind it when it stops, whatever set it rolling', () => {
+  for (const [why, row, after, more] of [
+    ['a tyre', '@o-W----', '-@o---$w'],
+    ['a tyre, for one cell', '@o-W-#--', '-@o$w#--'],
+    ['another bin', '@W-W----', '@$w---$w'],
+    ['a hit through a bin that stays', '@o-WW---', '-@oW--$w'],
+    ['a shove that drives a skateboard ahead of it', '@W------', '-@--$w--', { cart: ['--PP----', '--------'] }],
+    ['a shove whose front falls down a grate', '@Wo-----', '-@-$w---', { water: ['-----O--', '--------'] }],
+  ]) {
+    const s = toState({ id: 't', grid: [row, 'E-------'], ...more });
+    assert.equal(toGrid(push(s, 'r'))[0], after, why);
+  }
+});
+
+test('a full bin keeps its bag with no free cell behind it, on a skateboard, or swept', () => {
+  assert.equal(toGrid(push(S(['@oW-----', 'E-------']), 'r'))[0], '-@----oW', 'a tyre behind it');
+  assert.ok(!toGrid(push(S(['@rW-----', 'E-------']), 'r'))[0].includes('$'), 'swept by a broom');
+  const aboard = toState({ id: 't', grid: ['@-W-----', 'E-------'], cart: ['-PP-----', '--------'] });
+  assert.ok(!toGrid(push(aboard, 'r'))[0].includes('$'), 'carried by a skateboard');
+});
+
 test('a roll that ends down a grate carries the bag down with it', () => {
   const s = toState({ id: 't', grid: ['@W--', 'E---'], water: ['---O', '----'] });
   const after = toGrid(push(s, 'r'))[0];

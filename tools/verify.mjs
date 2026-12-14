@@ -279,7 +279,7 @@ const PLACES_BY_HAND = {
   'cell(s, ...at).o = t.slides;': 'what a container turns into where it landed',
   'c.o = w.o; c.pid = w.pid; c.cart = w.cart; c.grip = w.grip;': '`writeCell` — a lifted cell put down, by `put` or by a swept line',
   'for (const p of [at, draw]) { const c = cell(next, ...p); c.o = open; c.pid = pid; }': 'a cabinet opening — a birth, not a landing',
-  'cell(next, ...to(rear, 0)).o = WHEELIE_EMPTY;': 'a bin becoming empty where it stands',
+  'cell(next, ...p).o = WHEELIE_EMPTY;': 'a bin becoming empty where it stands',
 };
 
 const onlyAsListed = (lines, what, hits, listed) => {

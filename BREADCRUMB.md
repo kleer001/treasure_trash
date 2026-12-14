@@ -22,9 +22,18 @@ Origins checked through #0 (never)
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - Claude's observations: a full wheelie bin that a hit sets rolling never drops its
-           bag; a pane broken into water, then filled with trash, still refuses the raccoon as
-           glass.
+         - Claude's observation: a pane broken into water, then filled with trash, still refuses
+           the raccoon as glass.
+         - Claude's observation: a thing that rolls over an open grate while it drives a
+           skateboard ahead of it does not fall in, and the same thing rolling alone does.
+         - Claude's observation, a fault: a magnet that holds metal and slides across two or more
+           cells of grease drags an empty skateboard that it passes by one cell (`lag` in
+           `magnetResolve`, `src/rules.js`, uses one step of the slide).
+         - Claude's observation, a fault that nobody can see in play: when a board with a magnet on
+           it rolls, `repaint` in `shoveCart` leaves the magnet's `grip` on the cell that it left.
+         - Five bench rooms declare a `:solve` that an older rules change made stale: MG
+           (`magnet.tt`), SB and S2 (`sandbox.tt`), TC (`scratch.tt`) and T25 (`teach.tt`). The
+           test "every bench pack still plays the solution it declares" stops at the first one.
       3. `node tools/landings.mjs` lists the landings the engine is never asked; each one is
          sorted into "cannot happen" or "needs an answer".
       4. The owner okays the rules and how they are implemented. Then the hold on level work
@@ -46,7 +55,7 @@ still come from the search pipeline.
 |---|---|
 | Drag a thing from the shelf to the board | A new one is set down. |
 | Drag a thing on the board | It moves. A press takes the top thing of the cell. The empty half of a skateboard takes the board and its load. |
-| Drag with Shift | It takes the skateboard or the barrow of that cell, with its load. |
+| Drag with Shift | It takes the skateboard of that cell, with its load. |
 | Drag a thing off the board | It is deleted. |
 | Drop a thing where it does not fit | It goes back to where the drag began. |
 | Click a thing, with no drag | It turns a quarter. A turn that does not fit does nothing. |
@@ -109,7 +118,7 @@ every position, and it ran out of memory on the 26 × 19 sandbox room; this one 
 | `run.sh` | `POST /rooms` writes or deletes one room in `levels/editor.json`. This machine only, as `/notes` is. |
 
 - **A room is saved as its board, in JSON, not as `.tt`.** `.tt` has no way to write broken glass in
-  water, or a barrow's hold on a piece. JSON keeps the board, and which way each thing lies.
+  water. JSON keeps the board, and which way each thing lies.
 - **The drawing keeps its look across an edit.** A stage built fresh deals the draw seeds again, so
   after an edit each thing keeps the seed that it had.
 - **`stageFrom` mints the raccoon only when the board has him,** and the editor sends no key to the

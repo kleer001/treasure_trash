@@ -648,13 +648,25 @@ const cartCanEnter = (s, x, y, dx, dy) => {
   return c.o !== PANE && !c.wall && !c.exit && !isHalfOfABody(s, x, y) && mayEnter(s, x, y, dx, dy);
 };
 
+/** `at` is the cells that things rolled to, and (dx, dy) the way that they rolled. */
+function dropBags(next, at, dx, dy, step) {
+  for (const p of at) {
+    const behind = [p[0] - dx, p[1] - dy];
+    if (cell(next, ...p).o !== WHEELIE || !isOccupiable(next, ...behind)) continue;
+    cell(next, ...p).o = WHEELIE_EMPTY;
+    step.moved.push(moves({ o: WHEELIE, from: p, to: p, becomes: WHEELIE_EMPTY }));
+    dropOutOf(next, p, behind, BAG, 'shed behind a bin', step);
+  }
+}
+
 /**
- * Every hand-off goes strictly forward, so a cascade is a straight run on a finite board and cannot
- * fail to end.
+ * Nothing is struck when `from` is falsy. Every hand-off goes strictly forward, so a cascade is a
+ * straight run on a finite board and cannot fail to end.
  */
 function handOff(next, from, dx, dy, step) {
-  const moved = [], bodies = [], gone = [];
+  const moved = [], bodies = [], gone = [], rolled = [];
   let p = from, halted = false, kick = null;
+  if (!from) return { moved, bodies, gone, rolled, kick };
   for (; inGrid(next, ...p) && rollsHere(next, ...p, dx, dy);) {
     const c = cell(next, ...p);
     if (isCart(c)) {
@@ -692,6 +704,7 @@ function handOff(next, from, dx, dy, step) {
     }
     letGo(next, own);
     const { was, landed, takes, swallowed } = rollBy(next, own, j * dx, j * dy, 'rolled');
+    rolled.push(...landed);
     halted = swallowed || halts(stop);
     if (multi) {
       bodies.push(moves({ cells: own, lane: BODY_LANE, o: code, ref: pid,
@@ -707,7 +720,7 @@ function handOff(next, from, dx, dy, step) {
     p = [lead[0] + (j + 1) * dx, lead[1] + (j + 1) * dy];
   }
   if (!halted) strikeBack(next, p, dx, dy, step);
-  return { moved, bodies, gone, kick };
+  return { moved, bodies, gone, rolled, kick };
 }
 
 const stepIn = (s, next, x, y) => { next.rac = isClearFloor(next, x, y) ? { x, y } : { ...s.rac }; };
@@ -715,13 +728,15 @@ const stepIn = (s, next, x, y) => { next.rac = isClearFloor(next, x, y) ? { x, y
 /**
  * The result of a shove whose `first` step left board `next`, with the raccoon still to place.
  * `mid` is a copy of `next` as that step left it, for the trace. With `from`, the hand-off from
- * that cell writes a second step, and `after(strike)` adds to it. A cart that the hand-off struck
- * moves in steps of its own after both.
+ * that cell writes a second step, and `after(strike)` adds to it. Bags that then drop are a third,
+ * and a cart that the hand-off struck moves in steps of its own after all.
  */
 function handOn({ s, dx, dy, tx, ty, opts }, first, next, mid, from, after = () => {}) {
-  const strike = mkStep();
-  const passed = from ? handOff(next, from, dx, dy, strike) : { moved: [], bodies: [], gone: [], kick: null };
+  const strike = mkStep(), dump = mkStep();
+  const passed = handOff(next, from, dx, dy, strike);
   after(strike);
+  const beforeDump = opts.trace ? cloneState(next) : null;
+  dropBags(next, passed.rolled, dx, dy, dump);
   stepIn(s, next, tx, ty);
   let r = { ok: true, kind: PUSH, next };
   if (opts.trace) {
@@ -729,8 +744,10 @@ function handOn({ s, dx, dy, tx, ty, opts }, first, next, mid, from, after = () 
                             moved: [...passed.bodies, ...strike.moved, ...passed.moved] });
     const two = tells(second);
     const frames = two ? [cloneState(s), mid, next] : [cloneState(s), next];
+    const steps = two ? [{ ...first, impact: true }, second] : [first];
+    if (tells(dump)) { frames.splice(-1, 0, beforeDump); steps.push(dump); }
     for (let i = 1; i < frames.length; i++) frames[i].rac = { ...next.rac };
-    r = { ...r, frames, steps: two ? [{ ...first, impact: true }, second] : [first] };
+    r = { ...r, frames, steps };
   }
   if (!passed.kick) return r;
   const { cid, entry } = passed.kick;
@@ -1384,6 +1401,10 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     frames.push(cloneState(next)); steps.push(blow);
   }
 
+  const dump = mkStep();
+  if (n > 0) dropBags(next, tail.map(p => at(p, n)), dx, dy, dump);
+  if (trace && tells(dump)) { frames.push(cloneState(next)); steps.push(dump); }
+
   if (!struck) stepIn(s, next, ...(tail.length ? [s.rac.x + dx, s.rac.y + dy] : entry));
   if (trace) for (let k = 1; k < frames.length; k++) frames[k].rac = { ...next.rac };
 
@@ -1622,10 +1643,6 @@ function pushRollers(ctx) {
   const free = !stuck && off.at(-1) === k && !caughtAt(0, k);
   const to = ([x, y], i) => [x + off[i] * dx, y + off[i] * dy];
 
-  const rear = train[0];
-  const rearIsWheelie = cell(s, ...rear).o === WHEELIE;
-  const back = rearIsWheelie ? [rear[0] + (off[0] - 1) * dx, rear[1] + (off[0] - 1) * dy] : null;
-
   const rolled = cloneState(s);
   const was = lift(rolled, train);
   const swallowed = [];
@@ -1635,29 +1652,15 @@ function pushRollers(ctx) {
     return cost;
   });
   train.forEach((p, i) => put(rolled, [p], [was[i]], off[i] * dx, off[i] * dy, [costs[i]]));
-  if (back && !swallowed.length && !isOccupiable(rolled, back[0], back[1]))
-    return { ok: false, reason: reasonFor(s, [back], 'canRoom'), blame: [back] };
 
   const next = opts.trace ? cloneState(rolled) : rolled;
-  const shedAt = back && !swallowed.length ? back : null;
-  let shedTaken = null;
-  if (shedAt) {
-    cell(next, ...to(rear, 0)).o = WHEELIE_EMPTY;
-    shedTaken = drop(next, shedAt, BAG, 'shed behind a bin');
-  }
-
   const first = opts.trace && mkStep({
     moved: train.map((p, i) => moves({ o: cell(s, ...p).o, from: p, to: to(p, i) })),
     gone: swallowed.map(([[x, y], o, cost]) => leaves({ o, cells: [[x, y]], ...cost })),
     impact: true,
   });
-  return handOn(ctx, first, next, rolled, free && [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy], strike => {
-    if (!shedAt) return;
-    const rearTo = to(rear, 0);
-    strike.moved.push(moves({ o: WHEELIE, from: rearTo, to: rearTo, becomes: WHEELIE_EMPTY }));
-    strike.spawned.push(arrives({ o: BAG, cells: [shedAt], from: rearTo }));
-    if (shedTaken) strike.gone.push(leaves({ o: BAG, cells: [shedAt], ...shedTaken }));
-  });
+  return handOn(ctx, first, next, rolled, free && [lead[0] + (k + 1) * dx, lead[1] + (k + 1) * dy],
+                strike => dropBags(next, train.map(to), dx, dy, strike));
 }
 
 function pushClosedCabinet({ s, dx, dy, tx, ty, o, done }) {

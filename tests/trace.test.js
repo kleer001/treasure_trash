@@ -115,6 +115,16 @@ test('a wheelie bin rolls first and dumps after, out of the BIN', () => {
   assert.equal(dump.impact, false, 'the dump is the consequence, not another collision');
 });
 
+test('a bin that is hit rolls, and drops its bag in a beat of its own after that', () => {
+  const r = audit('struck wheelie', ['@o-W----', 'E-------'], 'r');
+  assert.equal(r.steps.length, 3);
+  const [, roll, dump] = r.steps;
+  assert.deepEqual(roll.moved, [moves({ o: WHEELIE, from: [3, 0], to: [7, 0] })]);
+  assert.deepEqual(roll.spawned, [], 'it is still full when it stops');
+  assert.deepEqual(dump.moved, [moves({ o: WHEELIE, from: [7, 0], to: [7, 0], becomes: WHEELIE_EMPTY })]);
+  assert.deepEqual(dump.spawned, [arrives({ o: BAG, cells: [[6, 0]], from: [7, 0] })]);
+});
+
 test('an empty wheelie bin rolls with nothing to eject', () => {
   const r = audit('wheelie-empty', ['-----', '-----', '--w--', '--@--', 'E----'], 'u');
   assert.deepEqual(r.steps[0].spawned, []);
