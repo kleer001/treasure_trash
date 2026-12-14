@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { explain, MAGNET_REACH, inAHold, restsOn, OCCUPANTS } from '../src/rules.js';
 import { anchorOf } from '../src/handles.js';
-import { toState, toGrid, toCart } from '../src/format.js';
+import { toState, toGrid, toCart, toWater } from '../src/format.js';
 
 const S = (grid, water, cart) => toState({ id: 't', grid, water, cart });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
@@ -384,4 +384,31 @@ test('a can pulled off a board over a grate falls in it', () => {
 test('a deck over tar or a grate does not stop the can that slides off it', () => {
   for (const t of ['T', 'O'])
     assert.equal(toGrid(parked(['@q--c---E'], ['---PP----'], [`---${t}${t}----`]))[0], '@qc-----E', t);
+});
+
+// --- a pull into a pane --------------------------------------------------------------------------
+
+test('a can drawn into a pane breaks it, then goes on to the magnet over the glass', () => {
+  const r = explain(S(['@q--gc--E']), 'r', { trace: true });
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.equal(toGrid(r.next)[0], '-@qc----E');
+  assert.equal(toWater(r.next)[0], '---*-----', 'the glass lies one cell on from the pane');
+  const at = r.steps.findIndex(st => st.gone.some(g => g.o === OCCUPANTS.PANE));
+  assert.ok(at > 0 && !r.steps[at].moved.length, 'the pane breaks on a beat of its own');
+});
+
+test('a pane with nowhere to go breaks where it stands', () => {
+  const s = push(S(['@q-g-c--E']), 'r');
+  assert.equal(toGrid(s)[0], '-@qc----E');
+  assert.equal(toWater(s)[0], '---*-----');
+});
+
+test('a magnet that goes to stuck metal breaks the pane in its way', () => {
+  const s = push(S(['@q--gc--E'], ['-----T---']), 'r');
+  assert.equal(toGrid(s)[0], '-@--qc--E');
+  assert.equal(toWater(s)[0], '----*T---');
+});
+
+test('a pane between a magnet and what it has no pull on stays whole', () => {
+  assert.equal(toGrid(push(S(['@q--gs--E']), 'r'))[0], '-@q-gs--E');
 });

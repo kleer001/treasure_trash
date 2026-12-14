@@ -622,6 +622,8 @@ export const leaves = ({ cells, lane, at = 0, o = null, ref = null, ...rest }) =
 });
 
 const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], impact: false, ...over });
+const tells = step => step.moved.length + step.spawned.length + step.gone.length > 0;
+
 /**
  * What landing on each lane costs the thing that arrives. Null when the lane holds what lands on
  * it; otherwise the tail of the `gone` entry that says it did not survive, which is what stops
@@ -842,7 +844,7 @@ function handOn({ s, dx, dy, tx, ty, opts }, first, next, mid, from, after = () 
   if (opts.trace) {
     const second = mkStep({ spawned: strike.spawned, gone: [...strike.gone, ...passed.gone],
                             moved: [...passed.bodies, ...strike.moved, ...passed.moved] });
-    const two = second.moved.length + second.gone.length + second.spawned.length > 0;
+    const two = tells(second);
     const frames = two ? [cloneState(s), mid, next] : [cloneState(s), next];
     for (let i = 1; i < frames.length; i++) frames[i].rac = { ...next.rac };
     r = { ...r, frames, steps: two ? [{ ...first, impact: true }, second] : [first] };
@@ -1012,6 +1014,20 @@ const anchored = (s, at, holder) => ridesBoard(cell(s, ...at))
   || holdersOf(s, ...at).some(([x, y]) => x !== holder[0] || y !== holder[1]);
 
 /**
+ * Slides the thing at `at` up to `max` cells along (dx, dy), and returns how many it went. With
+ * `breaks`, one that cannot start because of a pane breaks the pane: the slide and the break are
+ * never in one step.
+ */
+function haul(next, at, dx, dy, max, step, breaks) {
+  const went = drawIn(next, at, dx, dy, max);
+  if (went) slideBody(next, at, dx * went, dy * went, step);
+  else if (breaks && max)
+    for (const p of blockedCells(next, pulledCells(next, at), dx, dy, dx, dy, true))
+      if (isPaneAt(next, p)) breakPane(next, p, dx, dy, step);
+  return went;
+}
+
+/**
  * Close the gap from the magnet at `m` to the metal at `at` by up to `max`. Returns where the
  * magnet stands after, and by how much the gap closed.
  *
@@ -1023,13 +1039,10 @@ function closeGap(next, m, at, max, step, mayWalk) {
   const stuck = p => !ridesBoard(cell(next, ...p)) && stuckInTar(next, ...p);
   if (stuck(m)) return [m, 0];
   if (!anchored(next, at, m) && !stuck(at)) {
-    const drew = drawIn(next, at, -f[0], -f[1], max);
-    if (drew) slideBody(next, at, -f[0] * drew, -f[1] * drew, step);
-    return [m, drew];
+    return [m, haul(next, at, -f[0], -f[1], max, step, mayWalk)];
   }
   if (!mayWalk || holdersOf(next, ...m).length) return [m, 0];
-  const went = drawIn(next, m, f[0], f[1], max);
-  if (went) slideBody(next, m, f[0] * went, f[1] * went, step);
+  const went = haul(next, m, f[0], f[1], max, step, true);
   return [[m[0] + f[0] * went, m[1] + f[1] * went], went];
 }
 
@@ -1118,7 +1131,7 @@ function settleMagnets(next, trace) {
     let changed = false;
     for (const [x, y] of magnets)
       if (isMagnet(cell(next, x, y).o)) changed = magnetResolve(next, x, y, step) || changed;
-    if (!changed) return passes;
+    if (!changed && !tells(step)) return passes;
     passes.push({ step, frame: trace ? cloneState(next) : null });
   }
   throw new Error('the magnets did not settle');
@@ -1469,7 +1482,7 @@ export function explain(s, dir, opts = {}) {
       // the place of the one before it.
       const frames = [...r.frames], steps = [...r.steps];
       for (const { frame, step } of passes) {
-        if (step.moved.length || step.spawned.length || step.gone.length) {
+        if (tells(step)) {
           frames.push(frame); steps.push(step);
         } else frames[frames.length - 1] = frame;
       }
