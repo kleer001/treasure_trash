@@ -442,9 +442,9 @@ function intoCart(s, cid, entry, dx, dy) {
   const last = file[file.length - 1];
   const beyond = [last[0] + dx, last[1] + dy];
   const out = chainOf(cell(s, ...last));
-  if (out.length && !isOccupiable(s, ...beyond)) return { blame: [beyond] };
+  if (out.length && !isOccupiable(s, ...beyond)) return { blame: [beyond], flush: [beyond] };
   if (out.length && !tipFits(s, out[0], beyond, dx, dy))
-    return { blame: [tipsInto(out[0], beyond, dx, dy)] };
+    return { blame: [tipsInto(out[0], beyond, dx, dy)], flush: [] };
   return { file, beyond, out, dx, dy };
 }
 
@@ -476,33 +476,6 @@ export function fan(bx, by, dx, dy) {
     [bx + dx, by + dy], [bx + dx + px, by + dy + py], [bx + dx - px, by + dy - py],
   ];
 }
-
-// A grid has no cell for a diagonal.
-const fleeFrom = (bx, by, dx, dy, fx, fy) => {
-  const rx = Math.sign(fx - bx), ry = Math.sign(fy - by);
-  return rx !== 0 && ry !== 0 ? [dx, dy] : [rx, ry];
-};
-
-const chairFlees = (s, bx, by, dx, dy, fx, fy) => {
-  const [ax, ay] = fleeFrom(bx, by, dx, dy, fx, fy);
-  return isOccupiable(s, fx + ax, fy + ay) && mayEnter(s, fx + ax, fy + ay, ax, ay)
-    ? [fx + ax, fy + ay] : null;
-};
-
-const fanBlockers = (s, bx, by, dx, dy) => {
-  const blame = [];
-  for (const [x, y] of fan(bx, by, dx, dy)) {
-    if (isOccupiable(s, x, y)) continue;
-    if (inGrid(s, x, y) && cell(s, x, y).o === CHAIR) {
-      const to = chairFlees(s, bx, by, dx, dy, x, y);
-      if (to) continue;
-      blame.push([x, y], [x + fleeFrom(bx, by, dx, dy, x, y)[0], y + fleeFrom(bx, by, dx, dy, x, y)[1]]);
-      continue;
-    }
-    blame.push([x, y]);
-  }
-  return blame;
-};
 
 // A lane that can refuse gets its own reason rather than the generic one, so the UI can name
 // what is in the way instead of just saying "blocked". The checks run most-specific first.
@@ -668,7 +641,7 @@ export const watchLandings = fn => { landingWatcher = fn; };
  * which is how a site nothing stages stops being invisible to the tool built to find it.
  */
 export const LANDING_SITES = [
-  'burst by sweep', 'cabinet shut', 'emptied where it landed', 'fled', 'rolled', 'rolled body',
+  'burst by sweep', 'cabinet shut', 'emptied where it landed', 'rolled', 'rolled body',
   'pulled', 'set down', 'shed behind a bin', 'shoved by a drawer', 'slid', 'swept', 'tipped',
   'tipped out', 'torn open', 'train', 'travelled',
 ];
@@ -768,7 +741,7 @@ const cartCanEnter = (s, x, y, dx, dy, swallows = true) => {
   if (!inGrid(s, x, y)) return false;
   const c = cell(s, x, y);
   if (isCart(c)) return swallows && isScoopable(s, x, y) && mayEnter(s, x, y, dx, dy);
-  if (!swallows && c.o !== NONE) return false;
+  if (c.o === PANE || (!swallows && c.o !== NONE)) return false;
   return !c.wall && !c.exit && !isHalfOfABody(s, x, y) && mayEnter(s, x, y, dx, dy);
 };
 
@@ -1142,7 +1115,7 @@ function towOrBreak(s, at, dir, dx, dy, done, opts) {
 function towMove(s, at, dx, dy, done) {
   const own = complexCells(s, at);
   const blame = blockedCells(s, own, dx, dy, dx, dy, false);
-  if (blame.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
+  if (blame.length) return stoppedBy(s, blame, dx, dy, done);
   const next = cloneState(s);
   moveBody(next, own, dx, dy);
   next.rac = { x: s.rac.x + dx, y: s.rac.y + dy };
@@ -1167,7 +1140,7 @@ function towMove(s, at, dx, dy, done) {
  * anything that comes to rest against its back. `next` is a board the caller has already cloned
  * and `step` a step it owns, because the impact path is a loop over several cells of one beat.
  * `clears` is set by the raccoon's own shove and not by an impact. Returns the cell to blame when
- * it cannot open, and null when it did.
+ * the blow changed nothing, and null when `step` says what it did.
  */
 function openInPlace(next, at, step, clears) {
   const o = cell(next, ...at).o;
@@ -1177,10 +1150,14 @@ function openInPlace(next, at, step, clears) {
     if (!clears) return draw;
     const past = [draw[0] + f[0], draw[1] + f[1]];
     const inWay = inGrid(next, ...draw) ? cell(next, ...draw) : null;
-    if (inWay?.o === PANE) breakPane(next, draw, f[0], f[1], step);
+    if (isPaneAt(next, draw)) breakPane(next, draw, f[0], f[1], step);
     else {
-      if (!inWay || inWay.o === NONE || isHalfOfABody(next, ...draw)
-          || !travelsInto(next, ...past, f[0], f[1])) return draw;
+      if (!inWay || inWay.o === NONE || isHalfOfABody(next, ...draw)) return draw;
+      if (isPaneAt(next, past)) {
+        breakPane(next, past, f[0], f[1], step);
+        return null;
+      }
+      if (!travelsInto(next, ...past, f[0], f[1])) return draw;
       const shoved = inWay.o;
       cell(next, ...draw).o = NONE;
       const { taken } = drop(next, past, [shoved], 'shoved by a drawer');
@@ -1517,8 +1494,7 @@ function barrowSideways({ s, dx, dy, tx, ty, target, done }) {
   const kind = cartKindOf(target);
   const to = [tx + dx, ty + dy], out = [to[0] + dx, to[1] + dy];
   const load = chainOf(target);
-  if (!travelsInto(s, ...to, dx, dy))
-    return { ok: false, reason: reasonFor(s, [to], 'canRoom'), blame: [to] };
+  if (!travelsInto(s, ...to, dx, dy)) return stoppedBy(s, [to], dx, dy, done);
   if (load.length && !travelsInto(s, ...out, dx, dy))
     return { ok: false, reason: reasonFor(s, [out], 'canRoom'), blame: [out] };
   if (load.length && !tipFits(s, load[0], out, dx, dy))
@@ -1570,18 +1546,10 @@ function pushStop({ s, tx, ty, o, done }) {
 
 function pushBag({ s, dx, dy, tx, ty, o, done }) {
   if (o !== BAG) return null;
-  const blockers = fanBlockers(s, tx, ty, dx, dy);
+  const blockers = fan(tx, ty, dx, dy).filter(([x, y]) => !isOccupiable(s, x, y));
   if (blockers.length) return { ok: false, reason: reasonFor(s, blockers, 'fan'), blame: blockers };
   const next = cloneState(s);
   const step = mkStep({ gone: [leaves({ o: BAG, cells: [[tx, ty]] })] });
-  for (const [fx, fy] of fan(tx, ty, dx, dy)) {
-    if (!inGrid(s, fx, fy) || cell(s, fx, fy).o !== CHAIR) continue;
-    const to = chairFlees(s, tx, ty, dx, dy, fx, fy);
-    cell(next, fx, fy).o = NONE;
-    const { taken } = drop(next, to, [CHAIR], 'fled');
-    step.moved.push(moves({ o: CHAIR, from: [fx, fy], to }));
-    if (taken[0]) step.gone.push(leaves({ o: CHAIR, cells: [[fx, fy]], ...taken[0] }));
-  }
   for (const [fx, fy] of fan(tx, ty, dx, dy)) {
     const c = cell(next, fx, fy);
     const taken = takenBy(c, TRASH, 'torn open');
@@ -1594,10 +1562,10 @@ function pushBag({ s, dx, dy, tx, ty, o, done }) {
   return done(next, TEAR, step);
 }
 
-/** Breaks the pane at `at`, shoved along (dx, dy), on `next`, and writes it to `step`. */
-function breakPane(next, at, dx, dy, step) {
-  const ahead = [at[0] + dx, at[1] + dy];
-  const lands = travelsInto(next, ...ahead, dx, dy) ? ahead : at;
+const isPaneAt = (s, p) => inGrid(s, ...p) && cell(s, ...p).o === PANE;
+
+/** Turns the pane at `at`, shoved along (dx, dy), into glass on the cell `lands`. */
+function shatter(next, at, lands, dx, dy, step) {
   cell(next, ...at).o = NONE;
   const c = cell(next, ...lands);
   if (!isGrate(c)) {
@@ -1608,13 +1576,36 @@ function breakPane(next, at, dx, dy, step) {
   step.spawned.push(arrives({ o: NONE, cells: [lands], from: at, blow: [dx, dy] }));
 }
 
-function pushPane({ s, dx, dy, tx, ty, o, done }) {
-  if (o !== PANE) return null;
-  const next = cloneState(s);
-  const step = mkStep();
-  breakPane(next, [tx, ty], dx, dy, step);
-  stepIn(s, next, tx, ty);
+/** Breaks the pane at `at`, shoved along (dx, dy), on `next`, and writes it to `step`. */
+function breakPane(next, at, dx, dy, step) {
+  const ahead = [at[0] + dx, at[1] + dy];
+  shatter(next, at, travelsInto(next, ...ahead, dx, dy) ? ahead : at, dx, dy, step);
+}
+
+/**
+ * The answer to a push that cannot go on because of the cells `blame`. `flush` is those of them that
+ * the pushed things touch.
+ */
+function stoppedBy(s, blame, dx, dy, done, flush = blame) {
+  const panes = flush.filter(p => isPaneAt(s, p));
+  if (!panes.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
+  const next = cloneState(s), step = mkStep();
+  for (const at of panes) breakPane(next, at, dx, dy, step);
   return done(next, PUSH, step);
+}
+
+function pushPane(ctx) {
+  const { s, dx, dy, tx, ty, o, opts } = ctx;
+  if (o !== PANE) return null;
+  const slick = ([x, y]) => travelsInto(s, x, y, dx, dy) && isGrease(cell(s, x, y));
+  const own = [[tx, ty]];
+  let k = 0;
+  while (slick([tx + (k + 1) * dx, ty + (k + 1) * dy])) k++;
+  const next = cloneState(s), first = mkStep();
+  const crack = step => breakPane(next, [tx + k * dx, ty + k * dy], dx, dy, step);
+  if (!k) { crack(first); return handOn(ctx, first, next, null, null); }
+  nameMove(first, moveBody(next, own, k * dx, k * dy), own, k * dx, k * dy);
+  return handOn(ctx, first, next, opts.trace ? cloneState(next) : null, null, crack);
 }
 
 function pushHeld({ s, dir, dx, dy, tx, ty, o, opts, done }) {
@@ -1628,18 +1619,19 @@ function pushOpenCabinet({ s, dx, dy, tx, ty, target, o, done }) {
   const onDrawer = tx === draw[0] && ty === draw[1];
   if (onDrawer && dx === -f[0] && dy === -f[1])
     return shutCabinet(s, own, body, CAB_SHUTS[o], [0, 0], dx, dy, done);
-  if (dx === f[0] && dy === f[1] && !travelsInto(s, draw[0] + dx, draw[1] + dy, dx, dy))
+  const ahead = [draw[0] + dx, draw[1] + dy];
+  if (dx === f[0] && dy === f[1] && !travelsInto(s, ...ahead, dx, dy) && !isPaneAt(s, ahead))
     return shutCabinet(s, own, draw, CAB_SHUTS[o], [dx, dy], dx, dy, done);
   return null;
 }
 
 function pushBody(ctx) {
-  const { s, dx, dy, target, o, opts } = ctx;
+  const { s, dx, dy, target, o, opts, done } = ctx;
   if (!isMultiCell(o)) return null;
   const own = pieceCells(s, target.pid);
   const clearAt = k => blockedCells(s, own, k * dx, k * dy, dx, dy, false);
   const blame = clearAt(1);
-  if (blame.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
+  if (blame.length) return stoppedBy(s, blame, dx, dy, done);
 
   // The leading end is the cell furthest along the shove, so a body needs no field to say
   // which end it is.
@@ -1662,7 +1654,7 @@ function pushBody(ctx) {
 }
 
 function pushRollers(ctx) {
-  const { s, dx, dy, tx, ty, target, opts } = ctx;
+  const { s, dx, dy, tx, ty, target, opts, done } = ctx;
   if (!rollsAlong(target, dx, dy)) return null;
   const train = [];
   for (let p = [tx, ty]; inGrid(s, ...p) && rollsAlong(cell(s, ...p), dx, dy); p = [p[0] + dx, p[1] + dy])
@@ -1682,8 +1674,7 @@ function pushRollers(ctx) {
                           { trace: opts.trace, tail: [...train].reverse() });
       if (r.ok) return r;
     }
-    const stop = [[lead[0] + dx, lead[1] + dy]];
-    return { ok: false, reason: reasonFor(s, stop, 'canRoom'), blame: stop };
+    return stoppedBy(s, [ahead], dx, dy, done);
   }
 
   const caughtAt = fieldCatch(s, [...train].reverse(), cellKeys(train), dx, dy);
@@ -1736,7 +1727,8 @@ function pushClosedCabinet({ s, dx, dy, tx, ty, o, done }) {
   return null;
 }
 
-function pushBroom({ s, dx, dy, tx, ty, o, done }) {
+function pushBroom(ctx) {
+  const { s, dx, dy, tx, ty, o, opts, done } = ctx;
   if (o !== BROOM) return null;
   const line = [];
   for (let p = [tx, ty]; inGrid(s, ...p) && cell(s, ...p).o !== NONE
@@ -1761,11 +1753,11 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
   const front = [...line].reverse(), caught = fieldCatch(s, front, cellKeys(line), dx, dy);
   const off = stopsOf(line.length, k, (i, j) =>
     !isGrease(cell(s, front[i][0] + j * dx, front[i][1] + j * dy)) || caught(i, j)).reverse();
+  const landings = line.map(([x, y], i) => [x + off[i] * dx, y + off[i] * dy]);
   for (let i = 0; i < line.length; i++) {
     const [x, y] = line[i];
     if (cell(s, x, y).o !== BAG || i === line.length - 1) continue;
-    const to = cell(s, x + off[i] * dx, y + off[i] * dy);
-    if (isGlass(to)) return { ok: false, reason: 'glass', blame: [[x + off[i] * dx, y + off[i] * dy]] };
+    if (isGlass(cell(s, ...landings[i]))) return { ok: false, reason: 'glass', blame: [landings[i]] };
   }
 
   const next = cloneState(s);
@@ -1774,7 +1766,7 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
   const was = lift(next, line);
   for (let i = line.length - 1; i >= 0; i--) {
     const [x, y] = line[i];
-    const from = [x, y], to = [x + off[i] * dx, y + off[i] * dy];
+    const from = [x, y], to = landings[i];
     const what = was[i].o;
     const cost = takenBy(cell(next, ...to), what, 'swept');
     if (cost) {
@@ -1801,7 +1793,7 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
     step.moved.push(m);
     if (x === head[0] && y === head[1]) headMoved = m;
   }
-  const headTo = [head[0] + off.at(-1) * dx, head[1] + off.at(-1) * dy];
+  const headTo = landings.at(-1);
   const headWas = cell(s, ...head).o;
   if (sheds(headWas) && cell(next, ...headTo).o === headWas
       && tipFits(next, headWas, headTo, dx, dy)) {
@@ -1810,13 +1802,14 @@ function pushBroom({ s, dx, dy, tx, ty, o, done }) {
     // Without it the sprite keeps its old kind.
     if (headMoved) headMoved.becomes.o = landsAs(headWas);
   }
-  stepIn(s, next, tx, ty);
-  return done(next, PUSH, step);
+  const broken = landings.filter((to, i) => off[i] > 1 && isPaneAt(next, to));
+  return handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
+                strike => broken.forEach(to => shatter(next, to, to, dx, dy, strike)));
 }
 
 // One shape of shove for everything in SLIDES, so the clearance test lives in one place.
 function pushSlide(ctx) {
-  const { s, dx, dy, tx, ty, o, opts } = ctx;
+  const { s, dx, dy, tx, ty, o, opts, done } = ctx;
   if (!SLIDES[o]) return null;
   const { slides, drops, pours } = SLIDES[o];
   const c1 = [tx + dx, ty + dy];
@@ -1844,7 +1837,7 @@ function pushSlide(ctx) {
     shove = intoCart(s, into, c1, dx, dy);
     if (shove.blame) blame.push(...shove.blame);
   }
-  if (blame.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
+  if (blame.length) return stoppedBy(s, blame, dx, dy, done, shove ? shove.flush : [c1]);
   const lands = tips ? slides : o;
   const next = cloneState(s);
   // The load leaves the piece, so it flies from the piece's own cell rather than appearing.

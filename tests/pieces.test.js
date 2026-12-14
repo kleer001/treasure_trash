@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, stateKey, pour, GLASS, TAR, GREASE } from '../src/rules.js';
+import { explain, stateKey, pour, GLASS, TAR, GREASE, PANE, inAHold } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
 const S = (grid, water) => toState({ id: 't', grid, water });
@@ -63,14 +63,38 @@ test('a pane shatters into the next cell and leaves broken glass there', () => {
   assert.equal(toWater(s)[0][2], '*', 'and what it left is a hazard, not trash');
 });
 
-test('a pane shoved onto tar or grease shatters, and its glass takes the cell', () => {
-  for (const ter of 'T%') assert.equal(toWater(push(S(['@g---E'], [`--${ter}---`]), 'r'))[0][2], '*', ter);
+test('a pane shoved onto tar shatters, and its glass takes the cell', () => {
+  assert.equal(toWater(push(S(['@g---E'], ['--T---']), 'r'))[0][2], '*');
+});
+
+test('a pane shoved onto grease slides through it, and shatters on the first cell that is not grease', () => {
+  for (const [ground, name] of [['-', 'floor'], ['~', 'water'], ['T', 'tar']]) {
+    const s = push(S(['@g-----E'], [`--%%${ground}---`]), 'r');
+    assert.equal(toGrid(s)[0], '-@-----E', name);
+    assert.equal(s.cells[0][4].ter, GLASS, name);
+    assert.equal(toWater(s)[0].slice(2, 4), '%%', `${name}: the grease is as it was`);
+  }
+  const drained = push(S(['@g-----E'], ['--%%O---']), 'r');
+  assert.equal(toWater(drained)[0], '--%%O---', 'a grate takes the glass');
+});
+
+test('a pane that slides into something on the grease shatters there, and moves nothing', () => {
+  const s = push(S(['@g--o--E'], ['--%%%---']), 'r');
+  assert.equal(toGrid(s)[0], '-@--o--E');
+  assert.equal(toWater(s)[0], '--%*%---');
+});
+
+test('a pane that slides is drawn whole on the grease, then breaks', () => {
+  const { frames, steps } = explain(S(['@g-----E'], ['--%%----']), 'r', { trace: true });
+  assert.equal(steps.length, 2);
+  assert.equal(toGrid(frames[1])[0], '-@-g---E');
+  assert.deepEqual(steps[1].gone.map(g => [g.o, g.cells]), [[PANE, [[3, 0]]]]);
 });
 
 test('glass that breaks onto tar or grease keeps it under it for its look, and the cell is only glass', () => {
-  const bare = push(S(['@g---E']), 'r');
+  const bare = push(S(['@g-c-E']), 'r');
   for (const [mark, code] of [['T', TAR], ['%', GREASE]]) {
-    const s = push(S(['@g---E'], [`--${mark}---`]), 'r');
+    const s = push(S(['@g-c-E'], [`--${mark}---`]), 'r');
     assert.equal(s.cells[0][2].glassIn, code, mark);
     assert.equal(stateKey(s), stateKey(bare), `${mark}: the board is the board of glass on floor`);
   }
@@ -93,6 +117,46 @@ test('a pane shoved over water breaks into it, and over a grate falls through it
   assert.equal(toGrid(wet)[0], '-@---E');
   assert.ok(wet.cells[0][2].water && wet.cells[0][2].ter === GLASS);
   assert.equal(toWater(push(S(['@g---E'], ['--O---']), 'r'))[0][2], 'O');
+});
+
+test('a thing shoved into a pane it touches breaks it, and nothing else moves', () => {
+  for (const [name, grid, ahead] of [
+    ['can', ['@cg--E'], 3], ['full can', ['@Cg--E'], 3], ['sponge', ['@sg--E'], 3], ['magnet', ['@fg--E'], 3],
+    ['tyre', ['@og--E'], 3], ['train of tyres', ['@oog-E'], 4], ['bicycle', ['@YYg-E'], 4], ['couch', ['@FFg-E'], 4],
+    ['open cabinet', ['@JJg-E'], 4],
+  ]) {
+    const s = push(S(grid), 'r');
+    assert.equal(toGrid(s)[0], grid[0].replace('g', '-'), name);
+    assert.equal(toWater(s)[0][ahead], '*', name);
+  }
+});
+
+test('cargo pushed off a skateboard into a pane breaks it, and a load tipped two cells on does not', () => {
+  const s = push(toState({ id: 't', grid: ['@cccg--E'], cart: ['--PP----'] }), 'r');
+  assert.equal(toGrid(s)[0], '@ccc---E');
+  assert.equal(toWater(s)[0][5], '*');
+  assert.equal(refuse(S(['@C-g--E']), 'r'), 'canRoom');
+});
+
+test('a drawer that shoves a thing into a pane breaks the pane, and stays shut', () => {
+  const s = push(S(['@mcg--E']), 'r');
+  assert.equal(toGrid(s)[0], '@mc---E');
+  assert.equal(toWater(s)[0][4], '*');
+});
+
+test('what a magnet holds breaks a pane it is shoved into, and the hold stays', () => {
+  const held = S(['-@cg-E', '--f---']);
+  assert.ok(inAHold(held, 2, 0));
+  const after = push(held, 'r');
+  assert.equal(toGrid(after)[0], '-@c--E');
+  assert.equal(toWater(after)[0][4], '*');
+  assert.ok(inAHold(after, 2, 0));
+});
+
+test('a thing shoved into a pane with nowhere to fall breaks it where it stands', () => {
+  const s = push(S(['@cgc-E']), 'r');
+  assert.equal(toGrid(s)[0], '@c-c-E');
+  assert.equal(toWater(s)[0][2], '*');
 });
 
 test('a thing that rolls into a pane stops there, and the pane breaks onto the cell ahead', () => {

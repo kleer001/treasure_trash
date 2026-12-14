@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain , inAHold } from '../src/rules.js';
+import { explain, inAHold, GLASS, PANE } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
 const S = (grid, water) => toState({ id: 't', grid, water });
@@ -58,6 +58,26 @@ test('a pane swept onto tar sticks there whole', () => {
   assert.equal(toGrid(s)[0], '-@rg-E', 'still a pane');
   assert.equal(toWater(s)[0][3], 'T', 'and still tar');
   assert.equal(refuse(s, 'r'), 'tar');
+});
+
+test('a pane swept over grease slides through it, and shatters where it leaves it', () => {
+  for (const [ground, name] of [['-', 'floor'], ['~', 'water'], ['T', 'tar']]) {
+    const s = push(S(['@rg-----E'], [`---%%${ground}---`]), 'r');
+    assert.ok(!toGrid(s)[0].includes('g'), `${name}: the pane is gone`);
+    assert.equal(s.cells[0][5].ter, GLASS, `${name}: and its glass is on the first cell off the grease`);
+  }
+});
+
+test('a pane that a sweep slides into something on the grease shatters there', () => {
+  const s = push(S(['@rg--c--E'], ['---%%%---']), 'r');
+  assert.equal(toGrid(s)[0].includes('g'), false);
+});
+
+test('a pane that slides in a swept line is drawn whole until it lands, then breaks', () => {
+  const { frames, steps } = explain(S(['@rg----E'], ['---%%---']), 'r', { trace: true });
+  assert.equal(steps.length, 2);
+  assert.equal(toGrid(frames[1])[0][5], 'g');
+  assert.deepEqual(steps[1].gone.map(g => [g.o, g.cells]), [[PANE, [[5, 0]]]]);
 });
 
 test('what the line sweeps into a grate is gone', () => {

@@ -8,15 +8,15 @@ import { toState, toGrid } from '../src/format.js';
 const S = grid => toState({ id: 't', grid });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
 
-test('burst trash knocks a chair exactly one cell, and the trash lands where it stood', () => {
-  const after = toGrid(push(S(['-----', '--h--', '--$--', '--@--', 'E----']), 'u'));
-  assert.equal(after[0], '--h--', 'one cell, no further');
-  assert.equal(after[1], '-xxx-', 'and the cell it left is filled in behind it');
-});
-
-test('a chair on the diagonal of a fan flees the way the burst is going', () => {
-  const after = toGrid(push(S(['-----', '-h---', '--$--', '--@--', 'E----']), 'u'));
-  assert.equal(after[0], '-h---', 'up, not up-and-left');
+test('a chair in the way of a burst refuses it, as any other thing does', () => {
+  for (const grid of [['-----', '--h--', '--$--', '--@--', 'E----'],
+                      ['-----', '-h---', '--$--', '--@--', 'E----'],
+                      ['-----', '-----', '-h$--', '--@--', 'E----']]) {
+    const r = explain(S(grid), 'u');
+    assert.ok(!r.ok, grid.join('/'));
+    assert.equal(r.reason, 'fan');
+    assert.equal(r.blame.length, 1, 'only the chair is in the way');
+  }
 });
 
 test('a shove from the raccoon rolls it instead, all the way', () => {
@@ -25,18 +25,4 @@ test('a shove from the raccoon rolls it instead, all the way', () => {
   const r = explain(S(['-h------', '-@------', 'E-------']), 'u');
   assert.ok(!r.ok);
   assert.equal(r.reason, 'canRoom');
-});
-
-test('a cornered chair makes the burst a refusal, and blames the cell it cannot reach', () => {
-  const r = explain(S(['#####', '#-h-#', '#-$-#', '#-@-#', 'E---#']), 'u');
-  assert.ok(!r.ok);
-  assert.equal(r.reason, 'fan');
-  assert.deepEqual(r.blame, [[2, 1], [2, 0]], 'the chair, and the cell behind it');
-});
-
-test('a chair knocked into a grate goes down it', () => {
-  const s = toState({ id: 't', grid: ['-----', '--h--', '--$--', '--@--', 'E----'],
-                      water: ['--O--', '-----', '-----', '-----', '-----'] });
-  const after = toGrid(push(s, 'u'));
-  assert.ok(!after.join('').includes('h'), 'gone down the drain');
 });
