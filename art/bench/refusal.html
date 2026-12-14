@@ -25,7 +25,7 @@ import { createBoardPaint } from '../../src/boardPaint.js';
 import { FRAME_MS } from '../../src/art/timing.js';
 import { REFUSAL } from '../../src/art/refusal.js';
 import { load, save } from './trash/settings.js';
-import { el, bind, sliders, switches, choice, resetOf, resetAll, zoom, autosaver } from './trash/knobs.js';
+import { el, bind, sliders, switches, choice, paint, resetAll, zoom, autosaver } from './trash/knobs.js';
 
 // The cells a refusal marks most in play, each pressed into from the right.
 const SCENES = [
@@ -117,14 +117,6 @@ const change = () => {
 };
 const b = bind(s, D, change);
 
-/** Appends a colour pick bound by `b` to the `#rrggbb` in `s[key]`. */
-function paint(root, label, key) {
-  const pick = el('input', { type: 'color' }), show = () => { pick.value = s[key]; };
-  pick.oninput = () => { s[key] = pick.value; b.change(); };
-  show();
-  root.append(el('div', { className: 'pick' }, [el('span', { textContent: label }), pick, resetOf(b, key, show)]));
-}
-
 side.append(el('button', { className: 'play', textContent: '▶ play', onclick: playAll }));
 switches(side, 'playback', [['loop', 'loop'], ['still', 'hold the mark']], b);
 choice(side, 'his move', 'move', ['first time', 'again'], b);
@@ -149,8 +141,8 @@ sliders(side, null, [
   ['width', 'thickness px', 1, 12, 1, 'Thickness of each line of the X, in art pixels. Higher is bolder. 1 is a thin line.'],
   ['outline', 'outline px', 0, 4, 1, 'Dark edge around the X, in art pixels. It helps the X show on red or dark things. 0 has no edge.'],
 ], b);
-paint(side, 'X colour', 'cross');
-paint(side, 'outline colour', 'ink');
+paint(side, 'X colour', 'cross', b);
+paint(side, 'outline colour', 'ink', b);
 timing('X timing', 'cross', 'X');
 
 sliders(side, 'square', [
@@ -158,8 +150,8 @@ sliders(side, 'square', [
   ['tint', 'tint %', 0, 100, 2, 'Strength of the colour laid over the whole cell. Higher hides more of what is under it. 0 has no tint.'],
   ['border', 'border px', 0, 8, 1, 'Width of the frame around the cell, in art pixels. Higher is a thicker frame. 0 has no frame.'],
 ], b);
-paint(side, 'tint colour', 'tintColour');
-paint(side, 'border colour', 'borderColour');
+paint(side, 'tint colour', 'tintColour', b);
+paint(side, 'border colour', 'borderColour', b);
 timing('square timing', 'square', 'square');
 
 zoom(side, b);

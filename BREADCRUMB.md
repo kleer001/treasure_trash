@@ -1,4 +1,4 @@
-fresh
+stale
 
 ## Summary
 
@@ -22,20 +22,6 @@ Origins checked through #0 (never)
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - Code differs from the owner's words "Anything pushing the pane breaks it except the
-           broom" (2026-12-10): (a) a thing shoved into a pane it touches is refused, and the
-           pane stays whole; (b) a skateboard or barrow takes a pane aboard whole. Claude listed
-           (b) as its own decision on 2026-12-10; the owner did not object.
-         - Field "always on" (2026-12-10): a can on a skateboard at rest is outside the field.
-           Claude's decision of 2026-12-10; the owner did not object.
-         - "unless it was swept then it would just stick" (2026-11-06, a pane onto tar or
-           grease): a swept pane slides over grease whole. The owner's note of 2026-12-10 on a
-           swept bottle may override it.
-         - "unheld metal only moves when something shoves it or when a magnet pulls it"
-           (2026-09-28): a torn bag's spray moves a chair, and a chair is metal. Low confidence.
-         - Never decided: a skateboard rolled into open water stops on it; two facing magnets
-           hold each other; in T25 "Handed Along" (`levels/teach.tt`) the rug falls through two
-           grates and no longer strikes the bicycle (`df194b2`).
          - Claude's observations: a full wheelie bin that a hit sets rolling never drops its
            bag; a pane broken into water, then filled with trash, still refuses the raccoon as
            glass.

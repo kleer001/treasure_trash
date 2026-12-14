@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Magnet field lines</title>
+<link rel="stylesheet" href="trash/knobs.css">
+<style>
+.scenes { display: grid; grid-template-columns: repeat(2, max-content); gap: 18px 22px; }
+figure { margin: 0; }
+figcaption { color: #6b6b66; font-size: 13px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="scenes" id="scenes"></div>
+<div class="side" id="side"></div>
+
+<script type="module">
+import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
+import { toState } from '../../src/format.js';
+import { explain } from '../../src/rules.js';
+import { createClips } from '../../src/clips.js';
+import { createMotion } from '../../src/motion.js';
+import { createBoardPaint } from '../../src/boardPaint.js';
+import { FRAME_MS } from '../../src/art/timing.js';
+import { FIELD, fieldEnd } from '../../src/art/field.js';
+import { load, save } from './trash/settings.js';
+import { el, bind, sliders, switches, paint, resetAll, zoom, autosaver } from './trash/knobs.js';
+
+const SCENES = [
+  { name: 'magnet sticks to a can', what: 'stick', row: '@q---c---' },
+  { name: 'two magnets stick', what: 'stick', row: '@q---p---' },
+  { name: 'magnet pushes a magnet away', what: 'push', row: '@q---3---' },
+  { name: 'magnet sticks to the side of a magnet', what: 'stick', row: '@q---1---' },
+  { name: 'magnet pushes the side of a magnet', what: 'push', row: '@q---f---' },
+  { name: 'magnet pushes a magnet that is stuck', what: 'push', row: '@q--3#---' },
+];
+const DIR = 'r', TWOS = 2 * FRAME_MS, PAUSE = 50;
+
+const KEY = 'trash-field';
+// A saved single reach becomes the reach at the end.
+try {
+  const old = JSON.parse(localStorage.getItem(KEY) || '{}');
+  if ('reach' in old) { old.reachEnd = old.reach; delete old.reach; localStorage.setItem(KEY, JSON.stringify(old)); }
+} catch {}
+const D = { ...FIELD, zoom: 3, speed: 100, loop: true, still: false }, s = load(KEY, D);
+
+let now = 0;
+const clock = () => now, since = t0 => Math.floor((now - t0) / TWOS) * TWOS;
+const art = await loadPixelArt(new URL('../../src/art/', import.meta.url));
+
+const scenes = SCENES.map((sc, i) => {
+  const before = toState({ id: sc.name, grid: ['--------E', sc.row, '---------'] });
+  const r = explain(before, DIR, { trace: true });
+  if (!r.ok) throw new Error(`${sc.name}: the shove was refused: ${r.reason}`);
+  const room = el('canvas', { width: before.cols * C, height: before.rows * C }), ctx = room.getContext('2d');
+  const SP = createPixelSprites({ ctx, art });
+  let board = before, motion = null, start = null, magnet = null;
+  const clips = createClips({ pixel: true, art: SP, stage: () => motion.stage, clock, since, frame: FRAME_MS });
+  motion = createMotion({ clips, pixel: true, state: () => board, clock, since, kick, onFlash() {} });
+  const painter = createBoardPaint({ ctx, art: SP, clips, cs: C, pad: 9, pixel: true });
+  const view = el('canvas');
+  document.getElementById('scenes').append(el('figure', {}, [view, el('figcaption', { textContent: sc.name })]));
+  return {
+    play() {
+      motion.cancel(); board = before; motion.newRoom(); motion.rest(i + 1, null);
+      magnet = motion.stage.sprites.find(sp => sp.x === 1 && sp.y === 1); start = null;
+      board = r.next;
+      motion.play(DIR, { r, prev: before });
+    },
+    draw() {
+      motion.step(); clips.prune(); motion.syncDoor();
+      if (start === null && magnet.x !== 1) start = now;
+      painter.paint({ state: board, board: motion.board, stage: motion.stage, sprites: motion.stage.sprites, ...motion.view(),
+        moving: motion.moving, armed: null, fan: false,
+        w: room.width, h: room.height, cs: C, leaving: null, leave: null, wall: null });
+      view.width = room.width * s.zoom; view.height = room.height * s.zoom;
+      const g = view.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(room, 0, 0, view.width, view.height);
+    },
+    live: () => motion.live() || start === null || since(start) / FRAME_MS < fieldEnd(sc.what) + PAUSE,
+  };
+});
+
+let raf = 0, last = 0;
+function kick() { raf ||= requestAnimationFrame(tick); }
+function tick(t) {
+  raf = 0;
+  now += (last ? Math.min(t - last, 100) : 0) * s.speed / 100;
+  last = t;
+  for (const sc of scenes) sc.draw();
+  if (s.loop && !s.still && !scenes.some(sc => sc.live())) playAll();
+  kick();
+}
+function playAll() { for (const sc of scenes) sc.play(); kick(); }
+
+const side = document.getElementById('side');
+// Held, every field is past its fade-in and at its end reach.
+const HELD = { stickIn: 1, stickHold: 1e9, pushIn: 1, pushHold: 1e9 };
+let still = s.still;
+const change = () => {
+  for (const k in FIELD) FIELD[k] = s[k];
+  if (s.still) Object.assign(FIELD, HELD, { reachStart: s.reachEnd });
+  if (s.still !== still) { still = s.still; playAll(); }
+  save(KEY, s); autosave();
+};
+const b = bind(s, D, change);
+
+/** Appends the fade-in, hold and fade-out sliders of the time `what`, under the title `title`. */
+function timing(title, what, begins, more = []) {
+  sliders(side, title, [
+    [`${what}In`, 'fade in frames', 1, 30, 1, `Time the lines take to fade in, in 60 Hz frames. It starts when ${begins}. Low pops them in at once.`],
+    [`${what}Hold`, 'hold frames', 0, 120, 1, 'Time the lines stay at full strength, in 60 Hz frames. Higher keeps them up longer. 0 fades at once.'],
+    [`${what}Out`, 'fade out frames', 1, 120, 1, 'Time the lines take to fade down, in 60 Hz frames. Higher is a slower fade. Low drops them at once.'],
+    ...more,
+  ], b);
+}
+
+side.append(el('button', { textContent: 'play', onclick: playAll }));
+sliders(side, 'lines', [
+  ['lines', 'line count', 2, 32, 1, 'Number of lines that leave each tip. Higher is a denser field. Low shows only a few lines.'],
+  ['reachStart', 'start reach px', 0, 96, 1, 'How far from a tip the lines show as they come up, in art pixels. A cell is 24. 0 starts them at the tips.'],
+  ['reachEnd', 'end reach px', 0, 96, 1, 'How far from a tip the lines show as they finish, in art pixels. Above the start, they grow. 0 draws them back into the tips.'],
+  ['soft', 'soft end %', 0, 100, 5, 'Part of the reach over which the lines fade away. 100 fades from the tip outward. 0 cuts the lines off.'],
+  ['metal', 'metal pull %', 0, 100, 5, 'How hard plain metal bends the lines toward it. 100 bends them as much as a magnet. 0 leaves them alone.'],
+], b);
+sliders(side, 'look', [
+  ['alpha', 'strength %', 0, 100, 5, 'How solid the lines are. 100 is fully solid. 0 hides them.'],
+  ['width', 'thickness px', 1, 4, 1, 'Thickness of each line, in art pixels. Higher is bolder. 1 is a thin line.'],
+  ['dash', 'dash px', 1, 24, 1, 'Length of each dash, in art pixels. Higher is a longer dash. 1 is a dot.'],
+  ['gap', 'gap px', 0, 24, 1, 'Space between two dashes, in art pixels. Higher spreads the dashes out. 0 is a solid line.'],
+  ['flow', 'flow px/s', -80, 80, 2, 'Speed of the dashes from N to S, in art pixels a second. Below 0 they run from S to N. 0 holds them still.'],
+], b);
+paint(side, 'line colour', 'colour', b);
+switches(side, 'layer', [['front', 'lines over the things']], b);
+timing('when a magnet sticks', 'stick', 'the thing starts to move', [
+  ['stickRest', 'strength left %', 0, 100, 5, 'Strength of the lines after the fade, while a magnet holds on or pushes a stuck one. 100 never fades. 0 hides them.'],
+]);
+timing('when a magnet pushes', 'push', 'the other magnet starts to move');
+sliders(side, 'playback', [
+  ['speed', 'speed %', 10, 100, 10, 'Speed of this page only. 100 is the speed of the game. Low is slow motion.'],
+], b);
+switches(side, 'loop', [['loop', 'play again'], ['still', 'hold at full strength']], b);
+
+zoom(side, b);
+resetAll(side, b);
+const autosave = autosaver(side, 'field', () => s);
+playAll();
+change();
+</script>
+</body>
+</html>

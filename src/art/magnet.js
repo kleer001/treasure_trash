@@ -118,7 +118,7 @@ const ARMS = {
 };
 const OTHER = { S: 'N', N: 'S' };
 
-/** A magnet in each facing, `{ w, h, px }`. `left` is the pole of its left tip when it faces up. */
+/** A magnet in each facing, `{ w, h, px, tips }`, where `tips` is the middle of each tip by its pole. `left` is the pole of its left tip when it faces up. */
 function views(left) {
   return Object.fromEntries(Object.entries(VIEWS).map(([f, rows]) => {
     const w = rows[0].length, h = rows.length, lies = f === 'l' || f === 'r';
@@ -128,7 +128,8 @@ function views(left) {
     const letters = poles.flatMap((p, i) => pixelsOf(LETTERS[p], { x: INK })
       .map(([x, y, c]) => [x + ARMS[f].at[i][0], y + ARMS[f].at[i][1], c]));
     const under = new Set(letters.map(([x, y]) => `${x},${y}`));
-    return [f, { w, h, px: [...px.filter(([x, y]) => !under.has(`${x},${y}`)), ...letters] }];
+    const tips = Object.fromEntries(poles.map((p, i) => [p, [ARMS[f].at[i][0] + 2, ARMS[f].at[i][1] + 2.5]]));
+    return [f, { w, h, tips, px: [...px.filter(([x, y]) => !under.has(`${x},${y}`)), ...letters] }];
   }));
 }
 /** By the pole of its left tip when it faces up, then by facing. */

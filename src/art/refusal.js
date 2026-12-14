@@ -1,5 +1,5 @@
 // The red mark on a cell that refused a press: how it looks and how long it shows.
-import { keyAt } from './timing.js';
+import { fadeKeys, keyAt } from './timing.js';
 
 /**
  * The mark is a cross over a square, and the square is a tint and a border on the cell. `style` is
@@ -17,14 +17,8 @@ export const REFUSAL = {
 
 const PARTS = ['cross', 'square'];
 
-/** The keys of `part`'s strength, `[frame, value, ease]`, in frames from the moment he reaches the thing. */
-const keysOf = part => {
-  const up = REFUSAL[`${part}In`], hold = up + REFUSAL[`${part}Hold`];
-  return [[0, 0], [up, 1, 'line'], [hold, 1, 'line'], [hold + REFUSAL[`${part}Out`], 0, 'line']];
-};
-
 /** How strong each part is `f` frames after he reaches the thing, as `{ cross, square }` from 0 to 1. */
-export const markAt = f => Object.fromEntries(PARTS.map(p => [p, keyAt(keysOf(p), f)]));
+export const markAt = f => Object.fromEntries(PARTS.map(p => [p, keyAt(fadeKeys(REFUSAL, p), f)]));
 
 /** The frame, from the moment he reaches the thing, at which every part is gone. */
-export const markEnd = () => Math.max(...PARTS.map(p => keysOf(p).at(-1)[0]));
+export const markEnd = () => Math.max(...PARTS.map(p => fadeKeys(REFUSAL, p).at(-1)[0]));

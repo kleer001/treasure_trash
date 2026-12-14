@@ -16,6 +16,11 @@ export function keyAt(keys, f) {
   const [f0, v0] = keys[i - 1], [f1, v1, ease] = keys[i];
   return v0 + (v1 - v0) * EASES[ease]((f - f0) / (f1 - f0));
 }
+/** The keys of a fade in from 0 to 1, a hold, and a fade to `left`. They last the frames `In`, `Hold` and `Out` of `part` in `look`. */
+export function fadeKeys(look, part, left = 0) {
+  const up = look[`${part}In`], hold = up + look[`${part}Hold`];
+  return [[0, 0], [up, 1, 'line'], [hold, 1, 'line'], [hold + look[`${part}Out`], left, 'line']];
+}
 /** `h` is the height of a flight at its middle. `u` is how far through the flight, from 0 to 1. */
 export const arc = (u, h) => h * 4 * u * (1 - u);
 /** The `tip` and `flat` keys of a fall, as frames counted from the start of a move. `moveFrames` is the length of the move in frames. */

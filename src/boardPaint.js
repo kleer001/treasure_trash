@@ -1,6 +1,6 @@
 // Draws the room on the board canvas, in compositor layers.
 import {
-  BAG, CAN_FULL, CAN_EMPTY, BICYCLE, RUG, DIRS, exitLit, fan, inGrid, cell,
+  isMagnet, BAG, CAN_FULL, CAN_EMPTY, BICYCLE, RUG, DIRS, exitLit, fan, inGrid, cell,
   GREASE, TAR, GLASS, COVERED, isBarrow, barrowFace, gripTarget, OCCUPANTS as CODES,
 } from './rules.js';
 import { drawOccupant, exitArrowDir, PALETTE as C } from './sprites.js';
@@ -10,7 +10,7 @@ import { REFUSAL } from './art/refusal.js';
 import { BAYER } from './art/spread.js';
 import { createCompositor } from './compositor.js';
 import { P } from './wipe.js';
-import { CART, COUCH, RACCOON, SPLASH, cellSeed, coverOf } from './stage.js';
+import { CART, COUCH, RACCOON, SPLASH, cellSeed, coverOf, restsOver } from './stage.js';
 
 const BANDS = ['couch','cart','loose','carried','raccoon'];
 const bandOf = sp => sp.kind === COUCH ? 0 : sp.kind === CART ? 1
@@ -25,6 +25,8 @@ const bandOf = sp => sp.kind === COUCH ? 0 : sp.kind === CART ? 1
  * square }`, where `cross` and `square` are how far each part has faded in, 0 to 1; `fan` is whether
  * the room shows where a tear lands; `pose` is his press pose with `at`, its frame; `door` the door's
  * roll; `leaving` how far gone he is on a win and `leave` how he goes; `wall(ctx, f)` draws the wipe.
+ * `field(ctx, over)`, or null, draws the magnets' field in place of their links. It is called twice,
+ * with `over` false under the things and true over them.
  */
 export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL }){
   const CANF = CAN_FULL, CANE = CAN_EMPTY;
@@ -66,8 +68,8 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
   // Returns the [x, y] offset in px for a sprite that a refused push has struck. Other sprites get [0, 0].
   function jolt(sp, pose){
     if(pose?.act !== 'stuck' || sp.kind === RACCOON) return [0, 0];
-    const [dx, dy] = DIRS[pose.dir], tx = pose.x + dx, ty = pose.y + dy;
-    if(!(sp.cells ?? [[0, 0]]).some(([cx, cy]) => sp.tx + cx === tx && sp.ty + cy === ty)) return [0, 0];
+    const [dx, dy] = DIRS[pose.dir];
+    if(!restsOver(sp, [pose.x + dx, pose.y + dy])) return [0, 0];
     const d = travelAt(pose.segs, pose.at) * CS;
     return [dx * d, dy * d];
   }
@@ -155,6 +157,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     }
     const at=(x,y)=>{ const [dx,dy]=shift.get(`${x},${y}`) ?? [0,0]; return [x+dx, y+dy]; };
     for(let y=0;y<b.rows;y++) for(let x=0;x<b.cols;x++){
+      if(f.field && isMagnet(cell(b,x,y).o)) continue;
       const t=gripTarget(b,x,y);
       if(t) out.push([at(x,y), at(...t)]);
     }
@@ -239,7 +242,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
       }
     }},
 
-    { name:'holds', draw:(ctx,f)=>{ for(const [a,b] of holdsOn(f)) SP.hold(...a, ...b); } },
+    { name:'holds', draw:(ctx,f)=>{ f.field?.(ctx, false); for(const [a,b] of holdsOn(f)) SP.hold(...a, ...b); } },
 
     // The debris belongs to the animation: none of it is board state.
     { name:'debris', draw:(ctx,f)=>{
@@ -269,6 +272,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     }}))),
 
     { name:'grips', draw:(ctx,f)=>{
+      f.field?.(ctx, true);
       for(const [[ax,ay],[bx,by]] of holdsOn(f)){
         const n=Math.hypot(bx-ax, by-ay) || 1;
         SP.grip(bx-(bx-ax)/n*0.5, by-(by-ay)/n*0.5);

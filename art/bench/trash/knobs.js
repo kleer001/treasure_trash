@@ -93,6 +93,14 @@ export function colour(root, label, key, b, extra = []) {
   root.append(el('div', { className: 'pick' }, [el('span', { textContent: label }), pick, free, resetOf(b, key, show)]));
 }
 
+/** Appends a colour pick bound by `b` to the `#rrggbb` in `s[key]`. */
+export function paint(root, label, key, b) {
+  const pick = el('input', { type: 'color' }), show = () => { pick.value = b.s[key]; };
+  pick.oninput = () => { b.s[key] = pick.value; b.change(); };
+  show();
+  root.append(el('div', { className: 'pick' }, [el('span', { textContent: label }), pick, resetOf(b, key, show)]));
+}
+
 /** Appends − and + buttons around a readout of `s.zoom`, a whole multiple of the game's px. */
 export function zoom(root, { s, change }) {
   const read = el('span', { className: 'read' });

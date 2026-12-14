@@ -41,6 +41,9 @@ export const shapeOf = sp => JSON.stringify([
   sp.cells ?? null, sp.depth, sp.heading, sp.lie, sp.soaked ?? null,
 ]);
 
+/** Whether `sp` comes to rest on cell (x, y). */
+export const restsOver = (sp, [x, y]) => (sp.cells ?? [[0, 0]]).some(([cx, cy]) => sp.tx + cx === x && sp.ty + cy === y);
+
 export const census = stage => stage.sprites.map(shapeOf).sort();
 
 /**

@@ -6,6 +6,7 @@ import { RECOVERIES } from './art/cartoon.js';
 import { tearPress } from './art/bagRip.js';
 import { markAt, markEnd } from './art/refusal.js';
 import { LOOK as DOOR } from './art/door.js';
+import { createMagnetField } from './magnetField.js';
 import { advance, applyStep, easeOut, rollEase, settle, stageFrom, timeline, face, CELL_MS } from './stage.js';
 
 // The state never changes in a refusal: the sequence plays out and rewinds itself, so the invalid
@@ -36,6 +37,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
   // pressed from.
   let pose = null, refusals = 0;
   let door = null;
+  const field = pixel ? createMagnetField({ clock, since }) : null;
   let busy = false;
   const slow = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -91,6 +93,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
   function applyItem(it, frames){
     applyStep(stage, it.step, it.racTo, it.board);
     clips.note(it.step, it.next, frames);
+    field?.note(stage, it.step, it.next);
   }
   /** Returns false once the whole action has played out. */
   function stepMv(){
@@ -115,6 +118,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     anim.k = -1; anim.t0 = clock();
     return true;
   }
+  function restField(){ field?.rest(stage, board); if(field?.live()) kick(); }
   const drawnBeat = seg => anim.drawn && seg === anim.segs[0];
   /** How many screen frames a beat of `seg` moves things for. */
   function moveFrames(seg){
@@ -158,9 +162,9 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     // drawing pieces on cells they have already left.
     cancel(){ fx = null; mark = null; pose = null; if(anim){ landMv(); busy = false; } },
     /** The stage built fresh from the board in hand. `seed` deals the draw seeds. */
-    rest(seed, decor){ anim = null; board = state(); stage = stageFrom(state(), seed, decor); },
+    rest(seed, decor){ anim = null; board = state(); stage = stageFrom(state(), seed, decor); restField(); },
     /** Puts back a stage kept from before a move. */
-    restore(kept){ anim = null; board = state(); stage = kept; },
+    restore(kept){ anim = null; board = state(); stage = kept; restField(); },
     newRoom(){ door = null; fxSeen = new Set(); },
     /** One frame: the refusal, the move and the pose each move on. */
     step(){
@@ -172,6 +176,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
       if(mark && framesSince(mark.t0) >= markEnd()) mark = null;
       if(anim && !stepMv()){ anim = null; busy = false; }
       if(pose && poseAt() >= pose.segs.at(-1).t1) pose = null;
+      field?.prune();
     },
     syncDoor(){
       const lit = exitLit(state());
@@ -183,12 +188,12 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
     snapDoor(){ door = { lit: exitLit(state()), t0: -Infinity }; },
     /** A press came while a move plays. */
     markBusy(){ busy = true; },
-    /** Whether anything here still changes. `shimmer` also counts the lit door, which never stops. */
-    live({ shimmer = false } = {}){ return !!(anim || pose || fx || mark || (shimmer ? doorLive() : rolling())); },
+    /** Whether anything here still changes. `shimmer` also counts the lit door and the magnets' field, which never stop. */
+    live({ shimmer = false } = {}){ return !!(anim || pose || fx || mark || (shimmer ? doorLive() || field?.live() : rolling())); },
     /** What the painter needs of the action in play. */
     view(){
       return { fx, ph: fx ? fxPhase() : null, mark: mark && { ...mark, ...markAt(framesSince(mark.t0)) }, pose: pose && { ...pose, at: poseAt() },
-        door: pixel ? doorRoll() : null };
+        door: pixel ? doorRoll() : null, field: field && field.draw };
     },
     get stage(){ return stage; },
     get board(){ return board ?? state(); },
