@@ -2,7 +2,7 @@
 // shatter, the water a thing stirs on its way into the water, a cabinet's drawer, and a soak. A clip starts when the rules report
 // its step, takes the sprites it draws so they wait under it, and ends when its drawing does. Nothing here touches the
 // page: the sprite set, the stage, the clock and the frame length come in at the boundary.
-import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, isGlass, cabinetFace, isCabinetOpen } from './rules.js';
+import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, arrivesAt, isGlass, cabinetFace, isCabinetOpen } from './rules.js';
 import { shedOf, dressPiles, liquidOf } from './stage.js';
 import { SOAK, soakAt } from './art/soaked.js';
 import { moveStart } from './art/press.js';
@@ -53,9 +53,6 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       if (clip) dumps.push({ container, shed, at: [x, y], shedTo: [bx, by], t0: clock(), ...clip });
     }
   }
-
-  // Whether a thing the step moves comes to rest on cell (x, y).
-  const arrivesAt = (step, [x, y]) => step.moved.some(m => m.cells.some(([cx, cy]) => cx + m.dx === x && cy + m.dy === y));
 
   // The clip draws the pane and the glass it breaks into, and lays their ground while it plays.
   function noteBreak(step, after, frames) {

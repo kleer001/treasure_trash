@@ -51,7 +51,7 @@ function audit(label, grid, dir, { cart, water } = {}) {
 
 test('a plain step reports no motion but the raccoon', () => {
   const r = audit('walk', ['@--E'], 'r');
-  assert.deepEqual(r.steps, [{ moved: [], spawned: [], gone: [], impact: false }]);
+  assert.deepEqual(r.steps, [{ moved: [], spawned: [], gone: [], pushes: [], impact: false }]);
   assert.equal(r.frames[1].rac.x, 1);
 });
 

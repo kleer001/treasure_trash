@@ -1394,6 +1394,18 @@
       "One way means one way. Not yours."
     ]
   },
+  "refuse.magnets": {
+    "event": "A push or a walk refused: magnets",
+    "hint": false,
+    "face": "squint",
+    "talk": "verbose",
+    "lines": [
+      "Do that, and the magnet bounces till Tuesday.",
+      "Two magnets shovin' one. It'd never sit still.",
+      "Red on red, blue on blue. Forever. No.",
+      "Nah. That magnet would never quit bouncin'."
+    ]
+  },
   "refuse.busy": {
     "event": "A move pressed while one is still playing",
     "hint": false,

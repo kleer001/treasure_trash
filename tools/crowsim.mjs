@@ -30,6 +30,7 @@ import { createPlay, tell } from '../src/play.js';
 import { createProgress, STORE_KEY } from '../src/progress.js';
 import { createCrow, createCrowMemory, TUNING, CROW_KEY, LEFT_WORDS } from '../src/crow.js';
 import { createWatch, refusal, pieceEvents } from '../src/crowWatch.js';
+import { WHY } from '../src/hud.js';
 import { timeline, CELL_MS } from '../src/stage.js';
 import { mulberry32 } from '../src/rng.js';
 import { root, actPacks } from './packs.mjs';
@@ -331,10 +332,9 @@ function plan() {
     g.quiet();
   });
 
-  const reasons = ['edge', 'wall', 'trash', 'fan', 'canRoom', 'exit', 'water', 'afloat', 'pour', 'glass', 'tar', 'oneway'];
   const matrix = matrixPack();
   const packsFor = [main, loadPacks(['scratch.tt']), matrix];
-  for (const why of reasons) {
+  for (const why in WHY) {
     let hit = null, pack = null;
     for (const p of packsFor) {
       hit = find(p.levels, ({ s, dir, r }) => !r.ok && refusal(s, { cells: r.blame, reason: r.reason, dir }) === why);

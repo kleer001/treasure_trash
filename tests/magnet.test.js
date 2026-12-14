@@ -412,3 +412,128 @@ test('a magnet that goes to stuck metal breaks the pane in its way', () => {
 test('a pane between a magnet and what it has no pull on stays whole', () => {
   assert.equal(toGrid(push(S(['@q--gs--E']), 'r'))[0], '-@q-gs--E');
 });
+
+// --- poles ---------------------------------------------------------------------------------------
+
+/** The row a lane comes to rest as, with the raccoon out of it. */
+const lane = (row, cart, water) => {
+  const w = row.length, off = ['-'.repeat(w), `@${'-'.repeat(w - 2)}E`];
+  const pad = m => m && [m, ...off.map(() => '-'.repeat(w))];
+  return toState({ id: 't', grid: [row, ...off], water: pad(water), cart: pad(cart) });
+};
+const rests = (...a) => toGrid(lane(...a))[0];
+
+test('face to face, unlike poles pull and like poles push', () => {
+  assert.equal(rests('--q--p---'), '--qp-----');
+  assert.equal(rests('--4--3---'), '--43-----');
+  assert.equal(rests('--q--3---'), '--q---3--', 'out to one past the reach');
+  assert.equal(rests('--4--p---'), '--4---p--');
+});
+
+test('a magnet that meets the side of another goes by the pole on that side', () => {
+  for (const [row, after] of [
+    ['--f--p---', '-f---p---'], ['--1--p---', '----1p---'], ['--f--3---', '----f3---'], ['--1--3---', '-1---3---'],
+    ['--l--p---', '-l---p---'], ['--2--p---', '----2p---'],
+    ['---q--f--', '---q---f-'], ['---q--1--', '---q1----'],
+  ]) assert.equal(rests(row), after, row);
+});
+
+test('the back of a magnet is plain metal, whichever its poles are', () => {
+  for (const row of ['--p--p---', '--3--p---', '--p--3---'])
+    assert.equal(rests(row), `----${row[2]}${row[5]}---`);
+});
+
+test('a magnet that pushes one that is stuck goes back itself', () => {
+  assert.equal(rests('--q--3#--'), '-q---3#--');
+  assert.equal(rests('--q--3---', undefined, '-----T---'), '-q---3---', 'stuck in tar');
+  assert.equal(rests('#q--3#---'), '#q--3#---', 'and with both stuck, neither moves');
+});
+
+test('the raccoon squeezes two that push, and they spring apart when he lets go', () => {
+  const s = push(S(['@q---3#E']), 'r');
+  assert.equal(toGrid(s)[0], '-@q--3#E', 'he holds it there');
+  const t = S(['@q---3#', '------E']);
+  const held1 = push(t, 'r');
+  const r = explain(held1, 'd', { trace: true });
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.equal(toGrid(r.next)[0], '-q---3#');
+  assert.deepEqual(r.steps.at(-1).moved.map(m => [anchorOf(m.cells), restsOn(m)]), [[[2, 0], [1, 0]]]);
+});
+
+test('a magnet shoved into reach of one that it pushes sends it off on the same beat', () => {
+  const r = explain(S(['@q---3---E']), 'r', { trace: true });
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.equal(toGrid(r.next)[0], '-@q---3--E');
+  assert.equal(held(r.next), 0);
+  assert.deepEqual(r.steps.map(st => st.moved.map(m => [anchorOf(m.cells), restsOn(m)])),
+    [[[[1, 0], [2, 0]], [[5, 0], [6, 0]]]]);
+});
+
+test('a pushed magnet stops in tar, falls in a grate and slides on over grease', () => {
+  assert.equal(rests('#q-3-----', undefined, '----T----'), '#q--3----');
+  assert.equal(rests('-q-3-----', undefined, '----T----'), 'q---3----', 'and the one that pushes goes back');
+  assert.equal(rests('-q-3-----', undefined, '----O----'), '-q-------');
+  assert.equal(rests('-q-3-----', undefined, '-----%%--'), '-q-----3-');
+});
+
+test('a pushed magnet is caught by the pull of a third', () => {
+  const s = toState({ id: 't', grid: ['-----l---', '---------', '-q-3-----', '@-------E'] });
+  assert.deepEqual(toGrid(s).slice(0, 3), ['-----l---', '-----3---', '-q-------']);
+});
+
+test('a pushed magnet slides off a parked skateboard, and the board stays put', () => {
+  const s = lane('--q--3---', '----PP---');
+  assert.equal(toGrid(s)[0], '--q---3--');
+  assert.equal(toCart(s)[0], '----PP---');
+});
+
+test('a magnet that slides past one that pushes it is not caught', () => {
+  const s = push(S(['----l-----', '@1-------E'], ['----------', '--%%%%%%--']), 'r');
+  assert.equal(toGrid(s)[1], '-@------1E');
+});
+
+test('a magnet in a hold is not pushed, and pushes nothing', () => {
+  const s = toState({ id: 't', grid: ['---c----', '---f-p--', '@------E'] });
+  assert.equal(toGrid(s)[1], '---f---p', 'so the other one goes back');
+});
+
+test('a magnet pushed into a pane breaks it', () => {
+  const s = lane('#q-3g----');
+  assert.equal(toGrid(s)[0], '#q---3---');
+  assert.equal(toWater(s)[0], '-----*---');
+});
+
+// --- what would never settle ---------------------------------------------------------------------
+
+const BOUNCE = ['##########', '#4------3#', '#---1----#', '#---@---E#', '##########'];
+
+test('a shove that would leave a magnet bouncing between two is refused, and marks that magnet', () => {
+  const r = explain(S(BOUNCE), 'u', { trace: true });
+  assert.ok(!r.ok);
+  assert.equal(r.reason, 'magnets');
+  assert.deepEqual(r.blame, [[4, 2]]);
+  assert.equal(explain(S(BOUNCE), 'u').ok, false, 'and with no trace asked');
+});
+
+test('five cells and seven cells between the same two settle', () => {
+  assert.equal(rests('#4--1--3#'), '#4--1--3#');
+  assert.equal(rests('#4--1----3#'), '#4---1---3#');
+});
+
+test('a magnet with room behind it backs off rather than send another to bounce', () => {
+  assert.equal(rests('#4--1---3---#'), '#4---1---3--#');
+});
+
+test('a walk that lets go of a magnet that would bounce is refused too', () => {
+  const s = push(S(['##########', '#--------#', '#4--1s--3#', '#----@--E#', '##########']), 'u');
+  assert.equal(toGrid(s)[2], '#4--1@--3#', 'he took the place of the sponge');
+  for (const d of ['d', 'r']) {
+    const r = explain(s, d, { trace: true });
+    assert.equal(r.reason, 'magnets', d);
+    assert.deepEqual(r.blame, [[4, 2]]);
+  }
+});
+
+test('a room that could never settle does not load', () => {
+  assert.throws(() => lane('#4--1---3#'), /never settle/);
+});

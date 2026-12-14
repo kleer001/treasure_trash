@@ -13,7 +13,8 @@ import { refusal } from './crowWatch.js';
 // it the same thing. Three digits because the pack is meant to grow: L0 -> 000, L18 -> 018.
 export const pad = id => String(id).replace(/\D+/g,'').padStart(3,'0');
 
-const WHY = {
+/** What the status line says of each reason for a refusal. */
+export const WHY = {
   edge:    "that's the edge of the alley",
   wall:    "wall",
   trash:   "your own trash — permanent",
@@ -26,6 +27,7 @@ const WHY = {
   glass:   "broken glass — he's not standing in that",
   tar:     "stuck in the tar for good",
   oneway:  "that only goes one way, and it isn't this one",
+  magnets: "that magnet would bounce forever",
 };
 // Name the thing in the way rather than saying "blocked": the red cell already carries that.
 const OBSTACLE = { [BAG]:"a bag", [CAN_FULL]:"a full can", [CAN_EMPTY]:"a can", [TRASH]:"your own trash",

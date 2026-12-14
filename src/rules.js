@@ -65,9 +65,9 @@ export const deepCells = s => {
 };
 
 export const MAGNET_REACH = 3;
-export const magnetFace = o =>
-  ({ [MAG_U]: 'u', [MAG_D]: 'd', [MAG_L]: 'l', [MAG_R]: 'r',
-     [MAGN_U]: 'u', [MAGN_D]: 'd', [MAGN_L]: 'l', [MAGN_R]: 'r' })[o];
+const MAGNET_FACES = { [MAG_U]: 'u', [MAG_D]: 'd', [MAG_L]: 'l', [MAG_R]: 'r',
+  [MAGN_U]: 'u', [MAGN_D]: 'd', [MAGN_L]: 'l', [MAGN_R]: 'r' };
+export const magnetFace = o => MAGNET_FACES[o];
 export const isMagnet = o => (o >= MAG_U && o <= MAG_R) || (o >= MAGN_U && o <= MAGN_R);
 /** The pole of a magnet's left tip, seen from its bend. */
 export const magnetLeft = o => (o >= MAGN_U ? 'N' : 'S');
@@ -261,6 +261,9 @@ const METAL = new Set([CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMP
 const isMetalCode = o => METAL.has(o) || isCarriedBarrow(o);
 const isMetal = c => isMetalCode(c.o) || (isCart(c) && isBarrow(cartKindOf(c)));
 
+/** What a field meets in a cell: a magnet's poles come before the barrow that carries it. */
+const metalOf = c => (isCart(c) && isBarrow(cartKindOf(c)) && !isMagnet(c.o) ? carriedAs(cartKindOf(c)) : c.o);
+
 /** Whether the cell holds a load that a pull takes off its cart, rather than cart and all. */
 const ridesBoard = c => c.o !== NONE && isCart(c) && !isBarrow(cartKindOf(c));
 
@@ -279,6 +282,27 @@ const facing = ([ux, uy]) => c => isMagnet(c.o) && c.grip === undefined
   && DIRS[magnetFace(c.o)][0] === -ux && DIRS[magnetFace(c.o)][1] === -uy;
 
 /**
+ * The pole in one quarter of a magnet's cell, or null where it is bare metal. `qx,qy` are the signs
+ * that name the quarter.
+ */
+const poleIn = (o, qx, qy) => {
+  const f = DIRS[magnetFace(o)];
+  if (qx * f[0] + qy * f[1] < 0) return null;
+  const left = magnetLeft(o);
+  return qx * f[1] - qy * f[0] > 0 ? left : left === 'S' ? 'N' : 'S';
+};
+
+/** Whether magnet `o` pushes `other`, which it faces. Each tip meets the quarter ahead of it. */
+const repels = (o, other) => {
+  if (!isMagnet(other)) return false;
+  const [fx, fy] = DIRS[magnetFace(o)];
+  return [1, -1].some(k => {
+    const tx = k * fy, ty = k * fx;
+    return poleIn(o, fx + tx, fy + ty) === poleIn(other, tx - fx, ty - fy);
+  });
+};
+
+/**
  * Whether a magnet's field stops what travels onto the cells `at` by (dx, dy). `os[i]` is the
  * occupant code that arrives on `at[i]`, and `skip` holds the cells the traveller set off from,
  * as "x,y".
@@ -290,10 +314,10 @@ function fieldTakes(s, at, os, dx, dy, skip) {
     const o = os[i];
     if (isMagnet(o)) {
       const f = DIRS[magnetFace(o)];
-      if ((dx !== f[0] || dy !== f[1]) && ray(x, y, f, isMetal)) return true;
+      if ((dx !== f[0] || dy !== f[1]) && ray(x, y, f, c => isMetal(c) && !repels(o, c.o))) return true;
     }
     return isMetalCode(o)
-      && Object.values(DIRS).some(u => (dx !== u[0] || dy !== u[1]) && ray(x, y, u, facing(u)));
+      && Object.values(DIRS).some(u => (dx !== u[0] || dy !== u[1]) && ray(x, y, u, c => facing(u)(c) && !repels(c.o, o)));
   });
 }
 const cellKeys = cells => new Set(cells.map(([x, y]) => `${x},${y}`));
@@ -630,7 +654,7 @@ export const leaves = ({ cells, lane, at = 0, o = null, ref = null, ...rest }) =
   handle: handleAt(anchorOf(cells), lane ?? depthLane(at)), cells, o, ref, ...rest,
 });
 
-const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], impact: false, ...over });
+const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], pushes: [], impact: false, ...over });
 const tells = step => step.moved.length + step.spawned.length + step.gone.length > 0;
 
 /**
@@ -994,46 +1018,98 @@ function slideBody(next, at, dx, dy, step) {
   if (swallowed && step) step.gone.push(goneAs(step.moved.at(-1), takes[0]));
 }
 
-const drawIn = (next, at, dx, dy, max) => {
-  const own = pulledCells(next, at);
-  const deck = ridesBoard(cell(next, ...at)) ? cell(next, ...at).cart : null;
-  let k = 0;
-  while (k < max) {
+/** With `pushed`, the thing at `at` is a magnet that a like pole drives, not one that is drawn. */
+const drawIn = (next, at, dx, dy, max, pushed = false) => {
+  const own = pulledCells(next, at), c = cell(next, ...at);
+  const deck = ridesBoard(c) ? c.cart : null;
+  const os = pushed ? [c.o] : undefined, left = cellKeys(own);
+  let k = 0, aboard = deck !== null;
+  const to = j => [at[0] + dx * j, at[1] + dy * j];
+  while (k < max || (pushed && !aboard && isGrease(cell(next, ...to(k))))) {
     const [tx, ty] = [dx * (k + 1), dy * (k + 1)];
-    if (deck !== null && onDeck(next, [at[0] + tx, at[1] + ty], deck)) { k++; continue; }
-    if (blockedCells(next, own, tx, ty, dx, dy, true).length) break;
+    aboard = deck !== null && onDeck(next, to(k + 1), deck);
+    if (!aboard && blockedCells(next, own, tx, ty, dx, dy, true).length) break;
     k++;
-    if (stopOn(next, own.map(([x, y]) => [x + tx, y + ty]), dx, dy)) break;
+    if (!aboard && stopOn(next, own.map(([x, y]) => [x + tx, y + ty]), dx, dy, os, left)) break;
+    if (pushed && isPushedAt(next, to(k), c.o, [dx, dy])) break;
   }
   return k;
+};
+
+const standsInTar = (s, p) => !ridesBoard(cell(s, ...p)) && stuckInTar(s, ...p);
+
+/** The nearest metal that cell `p` sees along `u`, when that is a magnet with nothing in hold that
+ *  faces back; or null. */
+const facedBy = (s, p, u) => {
+  const q = alongField(s, ...p, u, isMetal);
+  return q && facing(u)(cell(s, ...q)) ? q : null;
+};
+
+/** Whether a magnet that `p` sees along `u` pushes magnet `o` there. */
+const isPushedAt = (s, p, o, u) => {
+  const q = facedBy(s, p, u);
+  return !!q && repels(cell(s, ...q).o, o) && !standsInTar(s, q);
 };
 
 /**
  * The magnet that a load on a board goes to: of those whose nearest metal it is, the first in
  * raster order. No hold is written on such a load, because a hold would tie the board to the magnet.
  */
-const pullerOf = (s, [x, y]) => rasterOrder(Object.values(DIRS).flatMap(u => {
-  const p = alongField(s, x, y, u, isMetal);
-  return p && facing(u)(cell(s, ...p)) ? [p] : [];
+const pullerOf = (s, at) => rasterOrder(Object.values(DIRS).flatMap(u => {
+  const q = facedBy(s, at, u);
+  return q && !repels(cell(s, ...q).o, cell(s, ...at).o) ? [q] : [];
 }))[0];
 
 const anchored = (s, at, holder) => ridesBoard(cell(s, ...at))
-  ? holds(cell(s, ...at)) || pullerOf(s, at).some((v, i) => v !== holder[i])
+  ? holds(cell(s, ...at)) || (pullerOf(s, at) ?? holder).some((v, i) => v !== holder[i])
   : bodyCells(s, at).some(([x, y]) => holds(cell(s, x, y)))
   || holdersOf(s, ...at).some(([x, y]) => x !== holder[0] || y !== holder[1]);
+
+/** Breaks each pane that stops the thing at `at` from going one cell along (dx, dy). Returns whether one broke. */
+function breakAhead(next, at, dx, dy, step) {
+  const panes = blockedCells(next, pulledCells(next, at), dx, dy, dx, dy, true).filter(p => isPaneAt(next, p));
+  for (const p of panes) breakPane(next, p, dx, dy, step);
+  return panes.length > 0;
+}
 
 /**
  * Slides the thing at `at` up to `max` cells along (dx, dy), and returns how many it went. With
  * `breaks`, one that cannot start because of a pane breaks the pane: the slide and the break are
  * never in one step.
  */
-function haul(next, at, dx, dy, max, step, breaks) {
-  const went = drawIn(next, at, dx, dy, max);
+function haul(next, at, dx, dy, max, step, breaks, pushed) {
+  const went = drawIn(next, at, dx, dy, max, pushed);
   if (went) slideBody(next, at, dx * went, dy * went, step);
-  else if (breaks && max)
-    for (const p of blockedCells(next, pulledCells(next, at), dx, dy, dx, dy, true))
-      if (isPaneAt(next, p)) breakPane(next, p, dx, dy, step);
+  else if (breaks && max) breakAhead(next, at, dx, dy, step);
   return went;
+}
+
+/** Whether a thing that `step` moves comes to rest on cell (x, y). */
+export const arrivesAt = (step, [x, y]) => step.moved.some(m => spanRestsOn(m).some(p => p[0] === x && p[1] === y));
+
+/**
+ * `m` is the magnet that pushes and `at` the one it pushes. `mayWalk` is as for `closeGap`. A push
+ * that moves one of them goes into `step.pushes`, as the cells that the two stood on before the step.
+ */
+function openGap(next, m, at, gap, step, mayWalk) {
+  const f = DIRS[magnetFace(cell(next, ...m).o)], max = MAGNET_REACH + 1 - gap;
+  if (standsInTar(next, m) || arrivesAt(step, at)) return;
+  const free = (p, u) => !isPushedAt(next, p, cell(next, ...p).o, u);
+  const back = [-f[0], -f[1]], pair = [cameFrom([step], m), at];
+  const backsOff = () => {
+    const went = mayWalk && !holdersOf(next, ...m).length && free(m, back)
+      && haul(next, m, ...back, max, step, true, true) > 0;
+    if (went) step.pushes.push(pair);
+    return went;
+  };
+  if (anchored(next, at, m) || standsInTar(next, at) || !free(at, f)) { backsOff(); return; }
+  // One sent right out of reach to where another magnet sends it back would come here again.
+  const goes = drawIn(next, at, ...f, max, true), lands = [at[0] + f[0] * goes, at[1] + f[1] * goes];
+  if (gap + goes > MAGNET_REACH && isPushedAt(next, lands, cell(next, ...at).o, f) && backsOff()) return;
+  if (goes) {
+    slideBody(next, at, f[0] * goes, f[1] * goes, step);
+    step.pushes.push(pair);
+  } else if (!mayWalk || !breakAhead(next, at, ...f, step)) backsOff();
 }
 
 /**
@@ -1045,9 +1121,8 @@ function haul(next, at, dx, dy, max, step, breaks) {
  */
 function closeGap(next, m, at, max, step, mayWalk) {
   const f = DIRS[magnetFace(cell(next, ...m).o)];
-  const stuck = p => !ridesBoard(cell(next, ...p)) && stuckInTar(next, ...p);
-  if (stuck(m)) return [m, 0];
-  if (!anchored(next, at, m) && !stuck(at)) {
+  if (standsInTar(next, m) || arrivesAt(step, at)) return [m, 0];
+  if (!anchored(next, at, m) && !standsInTar(next, at)) {
     return [m, haul(next, at, -f[0], -f[1], max, step, mayWalk)];
   }
   if (!mayWalk || holdersOf(next, ...m).length) return [m, 0];
@@ -1089,7 +1164,7 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
     const at = gripTarget(next, mx, my);
     const g = cell(next, mx, my).grip;
     if (g === undefined || !at || g < 1 || g > MAGNET_REACH || !isMetal(cell(next, ...at))
-        || ridesBoard(cell(next, ...at))) {
+        || ridesBoard(cell(next, ...at)) || repels(cell(next, mx, my).o, cell(next, ...at).o)) {
       if (holds(cell(next, mx, my))) wrote = true;
       cell(next, mx, my).grip = undefined;
     } else {
@@ -1106,6 +1181,10 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
   const p = alongField(next, mx, my, f, isMetal);
   if (!p) return wrote;
   const k = Math.abs(p[0] - mx) + Math.abs(p[1] - my);
+  if (repels(cell(next, mx, my).o, cell(next, ...p).o)) {
+    openGap(next, [mx, my], p, k, step, !(dx || dy));
+    return wrote;
+  }
   const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, !(dx || dy));
   const gap = k - drew;
   if (ridesBoard(cell(next, to[0] + f[0] * gap, to[1] + f[1] * gap))) return wrote || drew > 0;
@@ -1119,19 +1198,39 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
  * leaves rather than played into.
  */
 export function settleAtRest(s) {
-  settleMagnets(s, false);
+  if (settleMagnets(s, false).bounces) throw new Error('the magnets would never settle');
   return s;
 }
 
 /**
- * `settleMagnets` returns one `{ step, frame }` per pass that changed anything. `frame` is set
- * only when `trace` asks. A pass is a step because a step names each thing once, and across passes
- * a thing can move twice.
+ * What each magnet on the board acts on, as `{ at, on, pushes }`: its cell, the cell of the metal, and
+ * whether it pushes that or pulls it.
+ */
+export function magnetActs(s) {
+  const out = [];
+  for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) {
+    const c = cell(s, x, y);
+    if (!isMagnet(c.o)) continue;
+    if (holds(c)) { out.push({ at: [x, y], on: gripTarget(s, x, y), pushes: false }); continue; }
+    const on = !standsInTar(s, [x, y]) && alongField(s, x, y, DIRS[magnetFace(c.o)], isMetal);
+    if (!on) continue;
+    const pushes = repels(c.o, cell(s, ...on).o);
+    if (pushes || ridesBoard(cell(s, ...on))) out.push({ at: [x, y], on, pushes });
+  }
+  return out;
+}
+
+/**
+ * `settleMagnets` returns `passes`, one `{ step, frame }` per pass that changed anything. `frame`
+ * is set only when `trace` asks. A pass is a step because a step names each thing once, and across
+ * passes a thing can move twice.
+ *
+ * When a board comes round again, `bounces` lists the cells that the things that moved since then
+ * stand on.
  */
 function settleMagnets(next, trace) {
-  const passes = [];
-  // `closeGap` is why this ends; the bound is how a board that breaks it says so.
-  for (let n = 0; n <= next.rows * next.cols; n++) {
+  const passes = [], seen = new Map();
+  for (;;) {
     // Found before any is asked, so a magnet that walks on down the raster is not asked twice.
     const magnets = [];
     for (let y = 0; y < next.rows; y++) for (let x = 0; x < next.cols; x++)
@@ -1140,11 +1239,34 @@ function settleMagnets(next, trace) {
     let changed = false;
     for (const [x, y] of magnets)
       if (isMagnet(cell(next, x, y).o)) changed = magnetResolve(next, x, y, step) || changed;
-    if (!changed && !tells(step)) return passes;
+    if (!changed && !tells(step)) return { passes };
     passes.push({ step, frame: trace ? cloneState(next) : null });
+    // Most boards settle in one pass, and a key costs more than a pass.
+    if (passes.length < 2) continue;
+    const key = stateKey(next);
+    if (seen.has(key)) return { passes, bounces: bouncing(passes, seen.get(key)) };
+    seen.set(key, passes.length);
   }
-  throw new Error('the magnets did not settle');
 }
+
+/** Where each thing that moved from pass `since` on stands after the last pass. */
+function bouncing(passes, since) {
+  let at = [];
+  for (const { step } of passes.slice(since)) {
+    at = at.filter(p => !step.moved.some(m => m.cells.some(([x, y]) => x === p[0] && y === p[1])));
+    at.push(...step.moved.flatMap(spanRestsOn));
+  }
+  return at;
+}
+
+/** Where the thing that stands on `p` after `steps` stood before them. */
+const cameFrom = (steps, p) => steps.reduceRight((q, step) => {
+  for (const m of step.moved) {
+    const i = spanRestsOn(m).findIndex(([x, y]) => x === q[0] && y === q[1]);
+    if (i >= 0) return m.cells[i];
+  }
+  return q;
+}, p);
 
 function hookTow(next, cid, dx, dy) {
   const at = cartCells(next, cid)[0];
@@ -1444,7 +1566,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     }
     if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
     const aboard = cartCells(next, cid), under = cellKeys(aboard);
-    if (barrow && fieldTakes(next, aboard, aboard.map(() => carriedAs(kind)), dx, dy, under)) break;
+    if (barrow && fieldTakes(next, aboard, aboard.map(q => metalOf(cell(next, ...q))), dx, dy, under)) break;
     catchLoads(under);
     const slick = files.some(f => isGrease(cell(next, ...at(f[0], n))));
     if (!slick && (oneCell || (barrow && taken.some(ch => ch.length)))) break;
@@ -1485,7 +1607,11 @@ export function explain(s, dir, opts = {}) {
     // A walk SHARES the board it came from, and a traced action has already handed out its last
     // frame — either way the sweep writes to a copy or it writes to a board somebody else holds.
     const next = opts.trace || r.next.cells === s.cells ? cloneState(r.next) : r.next;
-    const passes = settleMagnets(next, opts.trace);
+    const { passes, bounces } = settleMagnets(next, opts.trace);
+    if (bounces) {
+      const steps = [...(r.steps ?? []), ...passes.map(p => p.step)];
+      return { ok: false, reason: 'magnets', blame: bounces.map(p => cameFrom(steps, p)) };
+    }
     if (passes.length && opts.trace) {
       // A pass that records nothing would be a beat in which nothing moves, so its board takes
       // the place of the one before it.

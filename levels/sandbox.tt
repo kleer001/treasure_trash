@@ -192,3 +192,29 @@
 #-o--co---g--#--###
 ###################
 :end
+
+:level  S4
+:name   Magnets and their poles
+:teach  unlike letters come together, like letters keep apart, and a side has a letter too; one case to a bay
+:par    16
+:solve  rrrrrrrrrrrrrrrr
+:note   A sandbox: its par is a walk to the open exit, not a solution. Each walled bay is one case to push.
+:grid
+###################
+#@---------------E#
+#-q---p------######
+#-#################
+#-q---3------######
+#-#################
+#-q---f------######
+#-#################
+#-q---1------######
+#-#################
+#-q----3###########
+#-----------------#
+#-----------------#
+#--#4------3#-----#
+#-------1-s-------#
+#-----------------#
+###################
+:end
