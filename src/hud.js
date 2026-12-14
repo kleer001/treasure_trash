@@ -4,6 +4,7 @@ import {
   BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY, JUG, JUG_EMPTY,
   SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R, MAG_U, MAG_D, MAG_L, MAG_R,
+  MAGN_U, MAGN_D, MAGN_L, MAGN_R,
   FURNITURE, DIRS, inGrid, cell,
 } from './rules.js';
 import { refusal } from './crowWatch.js';
@@ -38,6 +39,7 @@ const OBSTACLE = { [BAG]:"a bag", [CAN_FULL]:"a full can", [CAN_EMPTY]:"a can", 
   [CABO_U]:"the open cabinet", [CABO_D]:"the open cabinet",
   [CABO_L]:"the open cabinet", [CABO_R]:"the open cabinet",
   [MAG_U]:"the magnet", [MAG_D]:"the magnet", [MAG_L]:"the magnet", [MAG_R]:"the magnet",
+  [MAGN_U]:"the magnet", [MAGN_D]:"the magnet", [MAGN_L]:"the magnet", [MAGN_R]:"the magnet",
   [FURNITURE]:"the couch" };
 
 /** The notice for refusal `b` ({ cells, reason, dir }) on board `state`. */

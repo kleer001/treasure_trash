@@ -168,7 +168,7 @@ const VECTOR = {
     ['facing l', 2, 1, S => { S.cabinet(1, 0, 'l', 1); S.drawer(0, 0, [-1, 0]); }],
     ['facing r', 2, 1, S => { S.cabinet(0, 0, 'r', 1); S.drawer(1, 0, [1, 0]); }],
   ],
-  'MAG': each((S, f) => S.magnet(0, 0, f)),
+  'MAG': each((S, f) => S.magnet(0, 0, f, 'S')),
   'BAR': each((S, f) => S.barrow(0, 0, f)),
   'GREASE': one(S => S.grease(0, 0)),
   'TAR': one(S => S.tar(0, 0)),

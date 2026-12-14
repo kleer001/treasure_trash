@@ -19,7 +19,9 @@ export const NONE = 0, BAG = 1, CAN_FULL = 2, CAN_EMPTY = 3, TRASH = 4,
              MAG_U = 31, MAG_D = 32, MAG_L = 33, MAG_R = 34,
              // A barrow being CARRIED needs its own codes. One cell holds one cart, so a barrow
              // riding in something cannot also be one.
-             BAR_U = 35, BAR_D = 36, BAR_L = 37, BAR_R = 38;
+             BAR_U = 35, BAR_D = 36, BAR_L = 37, BAR_R = 38,
+             // The magnet with its poles the other way round.
+             MAGN_U = 39, MAGN_D = 40, MAGN_L = 41, MAGN_R = 42;
 
 // The one code a cell does not fully describe: two adjacent FURNITURE cells may be one couch
 // or two, and only `pid` says which. `stateKey` encodes the partition as well as the codes.
@@ -64,8 +66,11 @@ export const deepCells = s => {
 
 export const MAGNET_REACH = 3;
 export const magnetFace = o =>
-  ({ [MAG_U]: 'u', [MAG_D]: 'd', [MAG_L]: 'l', [MAG_R]: 'r' })[o];
-export const isMagnet = o => o >= MAG_U && o <= MAG_R;
+  ({ [MAG_U]: 'u', [MAG_D]: 'd', [MAG_L]: 'l', [MAG_R]: 'r',
+     [MAGN_U]: 'u', [MAGN_D]: 'd', [MAGN_L]: 'l', [MAGN_R]: 'r' })[o];
+export const isMagnet = o => (o >= MAG_U && o <= MAG_R) || (o >= MAGN_U && o <= MAGN_R);
+/** The pole of a magnet's left tip, seen from its bend. */
+export const magnetLeft = o => (o >= MAGN_U ? 'N' : 'S');
 
 // The renderer takes this whole object rather than a hand-listed subset. A code added here needs
 // no second list.
@@ -73,10 +78,10 @@ export const OCCUPANTS = {
   NONE, BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, WHEELIE, WHEELIE_EMPTY, JUG, FURNITURE,
   BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
-  MAG_U, MAG_D, MAG_L, MAG_R, BAR_U, BAR_D, BAR_L, BAR_R, carriedFace,
+  MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R, BAR_U, BAR_D, BAR_L, BAR_R, carriedFace,
   // The cabinet is the one kind whose drawing needs more than its code, so the questions the
   // renderer has to ask travel with the codes rather than being re-derived over there.
-  cabinetFace, isCabinetOpen, magnetFace,
+  cabinetFace, isCabinetOpen, magnetFace, magnetLeft,
 };
 
 const CAB_OPENS = { [CABC_U]: CABO_U, [CABC_D]: CABO_D, [CABC_L]: CABO_L, [CABC_R]: CABO_R };
@@ -172,6 +177,10 @@ export const SLIDES = {
   [MAG_D]:     { slides: MAG_D },
   [MAG_L]:     { slides: MAG_L },
   [MAG_R]:     { slides: MAG_R },
+  [MAGN_U]:    { slides: MAGN_U },
+  [MAGN_D]:    { slides: MAGN_D },
+  [MAGN_L]:    { slides: MAGN_L },
+  [MAGN_R]:    { slides: MAGN_R },
   [CABC_U]:    { slides: CABC_U },
   [CABC_D]:    { slides: CABC_D },
   [CABC_L]:    { slides: CABC_L },
@@ -248,7 +257,7 @@ export const barrowScoops = (k, dx, dy) => {
 const METAL = new Set([CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY,
                        TIRE_H, TIRE_V, BICYCLE, CHAIR,
                        CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
-                       MAG_U, MAG_D, MAG_L, MAG_R]);
+                       MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R]);
 const isMetalCode = o => METAL.has(o) || isCarriedBarrow(o);
 const isMetal = c => isMetalCode(c.o) || (isCart(c) && isBarrow(cartKindOf(c)));
 

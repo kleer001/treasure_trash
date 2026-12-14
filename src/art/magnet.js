@@ -118,8 +118,8 @@ const ARMS = {
 };
 const OTHER = { S: 'N', N: 'S' };
 
-/** The magnet in each facing, `{ w, h, px }`. `left` is the pole of its left tip when it faces up. */
-export function magnetViews(left) {
+/** A magnet in each facing, `{ w, h, px }`. `left` is the pole of its left tip when it faces up. */
+function views(left) {
   return Object.fromEntries(Object.entries(VIEWS).map(([f, rows]) => {
     const w = rows[0].length, h = rows.length, lies = f === 'l' || f === 'r';
     const poles = ARMS[f].poles.map(p => (left === 'S' ? p : OTHER[p]));
@@ -131,4 +131,5 @@ export function magnetViews(left) {
     return [f, { w, h, px: [...px.filter(([x, y]) => !under.has(`${x},${y}`)), ...letters] }];
   }));
 }
-export const MAGNET = magnetViews('S');
+/** By the pole of its left tip when it faces up, then by facing. */
+export const MAGNET = { S: views('S'), N: views('N') };

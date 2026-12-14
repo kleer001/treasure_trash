@@ -7,7 +7,7 @@ import {
   JUG_EMPTY, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
   BAR_U, BAR_D, BAR_L, BAR_R, isCarriedBarrow, cartKindOf,
-  MAG_U, MAG_D, MAG_L, MAG_R,
+  MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R,
   GREASE, TAR, GLASS, COVERED,
   FURNITURE, DIRS, MOVE, PUSH, TEAR, isMultiCell, settleAtRest,
 } from './rules.js';
@@ -47,8 +47,9 @@ const READ = {
   ...Object.fromEntries([...'DT'].map(ch => [ch, { o: CABO_D }])),
   ...Object.fromEntries([...'IP'].map(ch => [ch, { o: CABO_L }])),
   ...Object.fromEntries([...'JQ'].map(ch => [ch, { o: CABO_R }])),
-  // The magnet, by the way its field points.
+  // The magnet, by the way its field points, then the same for the one with its poles swapped.
   'f': { o: MAG_U }, 'l': { o: MAG_D }, 'p': { o: MAG_L }, 'q': { o: MAG_R },
+  '1': { o: MAGN_U }, '2': { o: MAGN_D }, '3': { o: MAGN_L }, '4': { o: MAGN_R },
   // A barrow riding in something, still facing the way it faces. Only ever found in a cart cell.
   '^': { o: BAR_U }, 'v': { o: BAR_D }, '<': { o: BAR_L }, '>': { o: BAR_R },
   'E': { exit: true },
@@ -133,7 +134,8 @@ export const LEGEND = [
   'o tyre lying across the alley — rolls left and right', 'O tyre rolls up and down', 'h office chair on castors', 'r broom',
   'a/e/k/m filing cabinet, closed — drawer faces up/down/left/right',
   'A/L, D/T, I/P, J/Q the same cabinet open — two cells along that facing, one letter per piece',
-  'f/l/p/q magnet — its field runs up/down/left/right',
+  'f/l/p/q magnet, S on its left tip — its field runs up/down/left/right',
+  '1/2/3/4 magnet, N on its left tip — its field runs up/down/left/right',
   `${FURN_POOL.join('/')} furniture — one letter per piece, a touching same-letter blob is one couch`,
   'terrain lives in its own :water block — ~ open canal, = filled in (floor), - dry',
   `skateboards live in their own :cart block — ${SKATE_POOL.join('/')}, two cells each, cargo reads from :grid`,
@@ -196,6 +198,7 @@ const WRITE = { [NONE]: '-', [BAG]: '$', [CAN_FULL]: 'C', [CAN_EMPTY]: 'c', [TRA
                 [CHAIR]: 'h', [BROOM]: 'r',
                 [CABC_U]: 'a', [CABC_D]: 'e', [CABC_L]: 'k', [CABC_R]: 'm',
                 [MAG_U]: 'f', [MAG_D]: 'l', [MAG_L]: 'p', [MAG_R]: 'q',
+                [MAGN_U]: '1', [MAGN_D]: '2', [MAGN_L]: '3', [MAGN_R]: '4',
                 [BAR_U]: '^', [BAR_D]: 'v', [BAR_L]: '<', [BAR_R]: '>' };
 
 const glyphOf = o => WRITE[o] ?? (() => {

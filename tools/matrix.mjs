@@ -45,6 +45,7 @@ export const PIECES = {
   sponge: 's', cardboard: 'd', pane: 'g', tyreH: 'o', tyreV: 'O', chair: 'h', broom: 'r',
   cabinetU: 'a', cabinetD: 'e', cabinetL: 'k', cabinetR: 'm',
   magnetU: 'f', magnetD: 'l', magnetL: 'p', magnetR: 'q',
+  magnetNU: '1', magnetND: '2', magnetNL: '3', magnetNR: '4',
 };
 
 /** The multi-cell pieces, written as a run of one letter — and the letter a SECOND one of the

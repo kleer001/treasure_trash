@@ -43,7 +43,7 @@ export const PALETTE = {
   cab: '#7b8794', cabEdge: '#4a5560', cabPull: '#d7dce2',
   barrow: '#b9bfc7', barrowEdge: '#7d858f', barrowWell: '#d3d8de',
   barrowHandle: '#e8912f', barrowGrip: '#3a3f46',
-  magBody: '#c2352f', magTip: '#dfe3e8', magEdge: '#7d1f1b',
+  magS: '#c2352f', magN: '#3f6cc4', magTip: '#dfe3e8', magEdge: '#7d1f1b',
   holdBand: 'rgba(194,53,47,.28)', holdCore: '#c2352f',
   wheelie: '#3f7d4f', wheelieEdge: '#255034', wheelieRidge: '#2f6a40',
   wheelieLid: '#4f9a63', wheel: '#22252a',
@@ -506,14 +506,17 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
       ctx.stroke();
     },
 
-    magnet(x, y, face) {
+    magnet(x, y, face, left) {
       const cx = px(x) + CS / 2, cy = px(y) + CS / 2, r = CS * 0.28;
       const turn = { r: 0, d: Math.PI / 2, l: Math.PI, u: -Math.PI / 2 }[face];
       const gap = Math.PI * 0.34;                 // half the opening, centred on the facing
       ctx.save(); ctx.translate(cx, cy); ctx.rotate(turn);
       ctx.lineCap = 'butt'; ctx.lineWidth = CS * 0.19;
-      ctx.strokeStyle = P.magBody;
-      ctx.beginPath(); ctx.arc(0, 0, r, gap, -gap, false); ctx.stroke();
+      const [leftArm, rightArm] = left === 'S' ? [P.magS, P.magN] : [P.magN, P.magS];
+      ctx.strokeStyle = rightArm;
+      ctx.beginPath(); ctx.arc(0, 0, r, gap, Math.PI, false); ctx.stroke();
+      ctx.strokeStyle = leftArm;
+      ctx.beginPath(); ctx.arc(0, 0, r, Math.PI, -gap, false); ctx.stroke();
       ctx.strokeStyle = P.magTip;
       ctx.beginPath(); ctx.arc(0, 0, r, gap, gap + Math.PI * 0.12, false); ctx.stroke();
       ctx.beginPath(); ctx.arc(0, 0, r, -gap - Math.PI * 0.12, -gap, false); ctx.stroke();
@@ -934,7 +937,7 @@ export function drawOccupant(sprites, codes, o, x, y, opts = {}) {
   else if (o === codes.TIRE_V) sprites.tyre(x, y, false);
   else if (o === codes.CHAIR) sprites.chair(x, y);
   else if (o === codes.BROOM) sprites.broom(x, y);
-  else if (codes.magnetFace(o)) sprites.magnet(x, y, codes.magnetFace(o));
+  else if (codes.magnetFace(o)) sprites.magnet(x, y, codes.magnetFace(o), codes.magnetLeft(o));
   // A barrow riding in something is drawn as the barrow it is — being carried is a fact about
   // where it is, not about what it looks like.
   else if (codes.carriedFace(o)) sprites.barrow(x, y, codes.carriedFace(o));

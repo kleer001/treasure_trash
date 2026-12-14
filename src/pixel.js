@@ -318,7 +318,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     tyre(x, y, horizontal) { upright(horizontal ? 'tyreH' : 'tyreV', TYRE[horizontal ? 'H' : 'V'], x, y); },
     chair(x, y) { upright('chair', CHAIR, x, y); },
     broom(x, y) { upright('broom', BROOM, x, y); },
-    magnet(x, y, face) { upright('magnet', MAGNET[face], x, y); },
+    magnet(x, y, face, left) { upright('magnet', MAGNET[left][face], x, y); },
     barrow(x, y, face) { upright('barrow', BARROW[face], x, y); },
     /** `out` is how far the drawer is out: 0 shut, 1 fully out. */
     cabinet(x, y, face, out) {

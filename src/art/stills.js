@@ -1,7 +1,8 @@
 // Each thing that stands upright in a cell is one drawing.
 import { BAG, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, JUG, JUG_EMPTY, WHEELIE, WHEELIE_EMPTY, PANE,
          TIRE_H, TIRE_V, CHAIR, BROOM, SPONGE, CARDBOARD, MAG_U, MAG_D, MAG_L, MAG_R,
-         CABC_U, CABC_D, CABC_L, CABC_R, magnetFace, cabinetFace } from '../rules.js';
+         MAGN_U, MAGN_D, MAGN_L, MAGN_R,
+         CABC_U, CABC_D, CABC_L, CABC_R, magnetFace, magnetLeft, cabinetFace } from '../rules.js';
 import { C } from './flight.js';
 import * as CAN from './can.js';
 import * as BOX from './box.js';
@@ -37,7 +38,8 @@ export function createStills({ T, A, O, LOOK, J }) {
       case BROOM: return standing('broom', BROOM_ART, cx, cy);
       case SPONGE: { const [x, y] = at(SPONGE_ART, cx, cy); return upright('sponge', SPONGE_ART, [x + SPONGE_ART.dx, y + SPONGE_ART.dy]); }
       case CARDBOARD: return upright('cardboard', CARDBOARD_ART, [cx * C, cy * C]);
-      case MAG_U: case MAG_D: case MAG_L: case MAG_R: return standing('magnet', MAGNET[magnetFace(o)], cx, cy);
+      case MAG_U: case MAG_D: case MAG_L: case MAG_R:
+      case MAGN_U: case MAGN_D: case MAGN_L: case MAGN_R: return standing('magnet', MAGNET[magnetLeft(o)][magnetFace(o)], cx, cy);
       case CABC_U: case CABC_D: case CABC_L: case CABC_R: {
         const s = CABINET[cabinetFace(o)];
         return upright('cabinet', s, [cx * C + Math.floor(C / 2) - s.ax, cy * C + C - s.foot - 2]);

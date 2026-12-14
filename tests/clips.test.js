@@ -133,7 +133,7 @@ const AT_REST = {
   wheelie: (S, x, y) => S.wheelie(x, y, true),
   tyre: (S, x, y) => S.tyre(x, y, true), 'tyre on its tread': (S, x, y) => S.tyre(x, y, false), chair: (S, x, y) => S.chair(x, y),
   broom: (S, x, y) => S.broom(x, y),
-  magnet: (S, x, y) => S.magnet(x, y, 'r'), cabinet: (S, x, y) => S.cabinet(x, y, 'u', 0), 'open cabinet': (S, x, y) => S.cabinet(x, y, 'r', 1),
+  magnet: (S, x, y) => S.magnet(x, y, 'r', 'S'), cabinet: (S, x, y) => S.cabinet(x, y, 'u', 0), 'open cabinet': (S, x, y) => S.cabinet(x, y, 'r', 1),
   barrow: (S, x, y) => S.barrow(x, y, 'l'), couch: (S, x, y) => S.furniture([[x, y], [x + 1, y]]),
   'couch up the picture': (S, x, y) => S.furniture([[x, y], [x, y + 1]]),
   bicycle: (S, x, y) => S.bicycle([[x, y], [x + 1, y]]), 'bicycle up the picture': (S, x, y) => S.bicycle([[x, y], [x, y + 1]]),

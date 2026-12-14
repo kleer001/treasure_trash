@@ -12,7 +12,7 @@
 <script type="module">
 import { loadPixelArt, createPixelSprites, PIXEL_CELL as C } from '../../src/pixel.js';
 import { toState } from '../../src/format.js';
-import { magnetViews } from '../../src/art/magnet.js';
+import { MAGNET } from '../../src/art/magnet.js';
 import { load, save } from './trash/settings.js';
 import { el, bind, zoom, autosaver } from './trash/knobs.js';
 
@@ -22,7 +22,7 @@ const room = el('canvas', { width: board.cols * C, height: board.rows * C }), ct
 const SP = createPixelSprites({ ctx, art: await loadPixelArt(new URL('../../src/art/', import.meta.url)) });
 for (let y = 0; y < board.rows; y++) for (let x = 0; x < board.cols; x++) SP.floor(x, y);
 ['S', 'N'].forEach((left, row) => [...'udlr'].forEach((face, i) => {
-  const m = magnetViews(left)[face], x0 = (1 + 2 * i) * C + Math.floor((C - m.w) / 2), y0 = (1 + 2 * row) * C + C - m.h - 1;
+  const m = MAGNET[left][face], x0 = (1 + 2 * i) * C + Math.floor((C - m.w) / 2), y0 = (1 + 2 * row) * C + C - m.h - 1;
   for (const [x, y, c] of m.px) { ctx.fillStyle = c; ctx.fillRect(x0 + x, y0 + y, 1, 1); }
 }));
 
