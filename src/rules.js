@@ -249,7 +249,25 @@ const METAL = new Set([CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMP
                        TIRE_H, TIRE_V, BICYCLE, CHAIR,
                        CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
                        MAG_U, MAG_D, MAG_L, MAG_R]);
-const isMetal = c => (isCart(c) ? isBarrow(cartKindOf(c)) : METAL.has(c.o));
+const isMetalCode = o => METAL.has(o) || isCarriedBarrow(o);
+const isMetal = c => isMetalCode(c.o) || (isCart(c) && isBarrow(cartKindOf(c)));
+
+/** Whether the cell holds a load that a pull takes off its cart, rather than cart and all. */
+const ridesBoard = c => c.o !== NONE && isCart(c) && !isBarrow(cartKindOf(c));
+
+/** The first cell within reach of (x, y) along `u`, short of any wall, that `hit` takes; or null. */
+const alongField = (s, x, y, [ux, uy], hit) => {
+  for (let k = 1; k <= MAGNET_REACH; k++) {
+    const p = [x + ux * k, y + uy * k];
+    if (!inGrid(s, ...p) || cell(s, ...p).wall) return null;
+    if (hit(cell(s, ...p), p)) return p;
+  }
+  return null;
+};
+
+/** For a thing that looks along `u`: whether a cell holds a magnet that faces it and holds nothing. */
+const facing = ([ux, uy]) => c => isMagnet(c.o) && c.grip === undefined
+  && DIRS[magnetFace(c.o)][0] === -ux && DIRS[magnetFace(c.o)][1] === -uy;
 
 /**
  * Whether a magnet's field stops what travels onto the cells `at` by (dx, dy). `os[i]` is the
@@ -257,23 +275,15 @@ const isMetal = c => (isCart(c) ? isBarrow(cartKindOf(c)) : METAL.has(c.o));
  * as "x,y".
  */
 function fieldTakes(s, at, os, dx, dy, skip) {
-  const ray = (x, y, [ux, uy], hit) => {
-    for (let k = 1; k <= MAGNET_REACH; k++) {
-      const px = x + ux * k, py = y + uy * k;
-      if (!inGrid(s, px, py) || cell(s, px, py).wall) return false;
-      if (!skip.has(`${px},${py}`) && hit(cell(s, px, py))) return true;
-    }
-    return false;
-  };
-  const facing = ([ux, uy]) => c => isMagnet(c.o) && c.grip === undefined
-    && DIRS[magnetFace(c.o)][0] === -ux && DIRS[magnetFace(c.o)][1] === -uy;
+  const ray = (x, y, u, hit) =>
+    alongField(s, x, y, u, (c, [px, py]) => !skip.has(`${px},${py}`) && hit(c)) !== null;
   return at.some(([x, y], i) => {
     const o = os[i];
     if (isMagnet(o)) {
       const f = DIRS[magnetFace(o)];
       if ((dx !== f[0] || dy !== f[1]) && ray(x, y, f, isMetal)) return true;
     }
-    return (METAL.has(o) || isCarriedBarrow(o))
+    return isMetalCode(o)
       && Object.values(DIRS).some(u => (dx !== u[0] || dy !== u[1]) && ray(x, y, u, facing(u)));
   });
 }
@@ -448,6 +458,18 @@ function intoCart(s, cid, entry, dx, dy) {
   return { file, beyond, out, dx, dy };
 }
 
+/**
+ * Takes the chain `ch` off a cart at `from` and lands it on `to`. Returns what the landing cell
+ * took it with, or null.
+ */
+function unload(next, from, to, ch, becomes, step) {
+  const m = moves({ o: ch[0], from, to, parent: null, becomes });
+  if (step) step.moved.push(m);
+  const taken = tookIt(step, cell(next, ...to), m);
+  land(next, to, ch, step, m);
+  return taken;
+}
+
 function applyIntoCart(s, next, cid, { file, beyond, out, dx, dy }, o, step) {
   for (let j = file.length - 1; j > 0; j--) {
     const was = chainOf(cell(s, ...file[j - 1]));
@@ -456,14 +478,8 @@ function applyIntoCart(s, next, cid, { file, beyond, out, dx, dy }, o, step) {
       step.moved.push(moves({ o, from: file[j - 1], to: file[j], parent: cid, at: k })));
   }
   setChain(cell(next, ...file[0]), [o]);
-  if (out.length) {
-    const m = moves({ o: out[0], from: file[file.length - 1], to: beyond, parent: null,
-                      becomes: landsAs(out[0]) });
-    if (step) step.moved.push(m);
-    const taken = tookIt(step, cell(next, ...beyond), m);
-    land(next, beyond, out, step, m);
-    if (!taken) tipOut(next, out[0], beyond, dx, dy, step);
-  }
+  if (out.length && !unload(next, file[file.length - 1], beyond, out, landsAs(out[0]), step))
+    tipOut(next, out[0], beyond, dx, dy, step);
 }
 
 const canPour = (s, x, y) =>
@@ -849,6 +865,9 @@ const bodyCells = (s, [x, y]) => {
   return [[x, y]];
 };
 
+/** The cells that a pull on the thing at `at` moves. */
+const pulledCells = (s, at) => (ridesBoard(cell(s, ...at)) ? [at] : bodyCells(s, at));
+
 const isHalfOfABody = (s, x, y) => {
   const c = cell(s, x, y);
   return isMultiCell(c.o) || isCart(c);
@@ -941,8 +960,23 @@ const letGo = (next, own) => {
     if (holds(cell(next, x, y))) cell(next, x, y).grip = undefined;
 };
 
+const onDeck = (s, p, cid) => cartAt(s, p) === cid && cell(s, ...p).o === NONE;
+
+/** `slideBody` for a load on a board. */
+function slideLoad(next, at, dx, dy, step) {
+  const c = cell(next, ...at), ch = chainOf(c), { cart, grip } = c;
+  const to = [at[0] + dx, at[1] + dy];
+  setChain(c, []); c.grip = undefined;
+  if (onDeck(next, to, cart)) {
+    setChain(cell(next, ...to), ch);
+    ch.forEach((o, k) => step.moved.push(moves({ o, from: at, to, parent: cart, at: k })));
+  } else if (unload(next, at, to, ch, ch[0], step)) return;
+  cell(next, ...to).grip = grip;
+}
+
 /** Its caller has already established that the body fits. */
 function slideBody(next, at, dx, dy, step) {
+  if (ridesBoard(cell(next, ...at))) { slideLoad(next, at, dx, dy, step); return; }
   const own = bodyCells(next, at);
   const { was, takes, swallowed } = rollBy(next, own, dx, dy, 'pulled');
   nameMove(step, was, own, dx, dy);
@@ -950,10 +984,12 @@ function slideBody(next, at, dx, dy, step) {
 }
 
 const drawIn = (next, at, dx, dy, max) => {
-  const own = bodyCells(next, at);
+  const own = pulledCells(next, at);
+  const deck = ridesBoard(cell(next, ...at)) ? cell(next, ...at).cart : null;
   let k = 0;
   while (k < max) {
     const [tx, ty] = [dx * (k + 1), dy * (k + 1)];
+    if (deck !== null && onDeck(next, [at[0] + tx, at[1] + ty], deck)) { k++; continue; }
     if (blockedCells(next, own, tx, ty, dx, dy, true).length) break;
     k++;
     if (stopOn(next, own.map(([x, y]) => [x + tx, y + ty]), dx, dy)) break;
@@ -961,8 +997,18 @@ const drawIn = (next, at, dx, dy, max) => {
   return k;
 };
 
-const anchored = (s, at, holder) =>
-  bodyCells(s, at).some(([x, y]) => holds(cell(s, x, y)))
+/**
+ * The magnet that a load on a board goes to: of those whose nearest metal it is, the first in
+ * raster order. No hold is written on such a load, because a hold would tie the board to the magnet.
+ */
+const pullerOf = (s, [x, y]) => rasterOrder(Object.values(DIRS).flatMap(u => {
+  const p = alongField(s, x, y, u, isMetal);
+  return p && facing(u)(cell(s, ...p)) ? [p] : [];
+}))[0];
+
+const anchored = (s, at, holder) => ridesBoard(cell(s, ...at))
+  ? holds(cell(s, ...at)) || pullerOf(s, at).some((v, i) => v !== holder[i])
+  : bodyCells(s, at).some(([x, y]) => holds(cell(s, x, y)))
   || holdersOf(s, ...at).some(([x, y]) => x !== holder[0] || y !== holder[1]);
 
 /**
@@ -974,8 +1020,9 @@ const anchored = (s, at, holder) =>
  */
 function closeGap(next, m, at, max, step, mayWalk) {
   const f = DIRS[magnetFace(cell(next, ...m).o)];
-  if (stuckInTar(next, ...m)) return [m, 0];
-  if (!anchored(next, at, m) && !stuckInTar(next, ...at)) {
+  const stuck = p => !ridesBoard(cell(next, ...p)) && stuckInTar(next, ...p);
+  if (stuck(m)) return [m, 0];
+  if (!anchored(next, at, m) && !stuck(at)) {
     const drew = drawIn(next, at, -f[0], -f[1], max);
     if (drew) slideBody(next, at, -f[0] * drew, -f[1] * drew, step);
     return [m, drew];
@@ -1019,7 +1066,8 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
     }
     const at = gripTarget(next, mx, my);
     const g = cell(next, mx, my).grip;
-    if (g === undefined || !at || g < 1 || g > MAGNET_REACH || !isMetal(cell(next, ...at))) {
+    if (g === undefined || !at || g < 1 || g > MAGNET_REACH || !isMetal(cell(next, ...at))
+        || ridesBoard(cell(next, ...at))) {
       if (holds(cell(next, mx, my))) wrote = true;
       cell(next, mx, my).grip = undefined;
     } else {
@@ -1033,17 +1081,14 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
   }
 
   if (holds(cell(next, mx, my))) return wrote;
-  for (let k = 1; k <= MAGNET_REACH; k++) {
-    const p = [mx + f[0] * k, my + f[1] * k];
-    if (!inGrid(next, ...p) || cell(next, ...p).wall) return wrote;
-    const c = cell(next, ...p);
-    if (c.o === NONE && !isCart(c)) continue;
-    if (!isMetal(c)) continue;
-    const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, !(dx || dy));
-    cell(next, ...to).grip = k - drew;
-    return true;
-  }
-  return wrote;
+  const p = alongField(next, mx, my, f, isMetal);
+  if (!p) return wrote;
+  const k = Math.abs(p[0] - mx) + Math.abs(p[1] - my);
+  const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, !(dx || dy));
+  const gap = k - drew;
+  if (ridesBoard(cell(next, to[0] + f[0] * gap, to[1] + f[1] * gap))) return wrote || drew > 0;
+  cell(next, ...to).grip = gap;
+  return true;
 }
 
 /**
@@ -1269,11 +1314,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
       if (!out.length || (behind[0] === s.rac.x && behind[1] === s.rac.y)) continue;
       if (!isOccupiable(next, ...behind) || !tipFits(next, out[0], behind, -dx, -dy)) continue;
       setChain(cell(next, ...tail), []);
-      const m = moves({ o: out[0], from: tail, to: behind, parent: null,
-                        becomes: landsAs(out[0]) });
-      step.moved.push(m);
-      tookIt(step, cell(next, ...behind), m);
-      land(next, behind, out, step, m);
+      unload(next, tail, behind, out, landsAs(out[0]), step);
       tipOut(next, out[0], behind, -dx, -dy, step);
     }
     if (step.moved.length)
@@ -1294,6 +1335,13 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   let n = 0, lastRoll = -1, stoppedAt = null, shed = false;
   // `held[i]` is the front slot of file i whose chain a field holds, with every slot behind it.
   const held = files.map(() => undefined);
+  const catchLoads = under => files.forEach((f, i) => {
+    for (let j = 0; j < (held[i] ?? f.length); j++) {
+      const ch = loads[i][j].ch;
+      if (ch.length && fieldTakes(next, [at(f[j], n)], [ch[0]], dx, dy, under)) { held[i] = j; return; }
+    }
+  });
+  if (!barrow) catchLoads(cellKeys(cartCells(next, cid)));
   for (;;) {
     const ahead = aheadAt(n);
     const canShed = i => {
@@ -1375,12 +1423,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
     const aboard = cartCells(next, cid), under = cellKeys(aboard);
     if (barrow && fieldTakes(next, aboard, aboard.map(() => carriedAs(kind)), dx, dy, under)) break;
-    files.forEach((f, i) => {
-      for (let j = 0; j < (held[i] ?? f.length); j++) {
-        const ch = loads[i][j].ch;
-        if (ch.length && fieldTakes(next, [at(f[j], n)], [ch[0]], dx, dy, under)) { held[i] = j; return; }
-      }
-    });
+    catchLoads(under);
     const slick = files.some(f => isGrease(cell(next, ...at(f[0], n))));
     if (!slick && (oneCell || (barrow && taken.some(ch => ch.length)))) break;
   }
@@ -1512,11 +1555,7 @@ function barrowSideways({ s, dx, dy, tx, ty, target, done }) {
   step.moved.push(moves({ cells: cartCells(s, target.cart), lane: CART_LANE,
                           ref: target.cart, dx, dy }));
   if (load.length) {
-    const m = moves({ o: load[0], from: [tx, ty], to: out, parent: null,
-                      becomes: landsAs(load[0]) });
-    step.moved.push(m);
-    tookIt(step, cell(next, ...out), m);
-    land(next, out, load, step, m);
+    unload(next, [tx, ty], out, load, landsAs(load[0]), step);
     tipOut(next, load[0], out, dx, dy, step);
   }
   stepIn(s, next, tx, ty);

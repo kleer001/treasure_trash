@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, MAGNET_REACH, inAHold, restsOn } from '../src/rules.js';
+import { explain, MAGNET_REACH, inAHold, restsOn, OCCUPANTS } from '../src/rules.js';
 import { anchorOf } from '../src/handles.js';
 import { toState, toGrid, toCart } from '../src/format.js';
 
@@ -303,4 +303,85 @@ test('tar holds: a pull stops in it, metal in it draws the magnet over, and a ma
 
 test('a pull across a grate drops the metal through it', () => {
   assert.equal(toGrid(S(['@q--c--E'], ['---O----']))[0], '@q-----E');
+});
+
+// --- what rides a parked skateboard ------------------------------------------------------------
+
+const parked = (grid, cart, water) => toState({ id: 't', grid, water, cart });
+
+test('a can on a parked skateboard slides off to the magnet, and the board stays put', () => {
+  const s = parked(['@q---c--E'], ['----PP---']);
+  assert.equal(toGrid(s)[0], '@q---c--E', 'four away is out of reach');
+  const off = parked(['@q--c---E'], ['----PP---']);
+  assert.equal(toGrid(off)[0], '@qc-----E');
+  assert.equal(toCart(off)[0], '----PP---');
+  assert.equal(held(off), 2, 'on the floor it is held like any other');
+});
+
+test('a can on the far slot slides along the deck and off it', () => {
+  const s = parked(['@-q-c---E'], ['---PP----']);
+  assert.equal(toGrid(s)[0], '@-qc----E', 'the near slot is as far as it can go');
+  assert.equal(toCart(s)[0], '---PP----');
+});
+
+test('a magnet beside the deck lifts a can off it sideways', () => {
+  const s = parked(['---l----', '--------', '---c----', '@------E'], ['--------', '--------', '--PP----', '--------']);
+  assert.deepEqual(toGrid(s), ['---l----', '---c----', '--------', '@------E']);
+  assert.equal(toCart(s)[2], '--PP----');
+});
+
+test('a magnet shoved into reach of a can on a board takes it off on the same beat', () => {
+  const r = explain(parked(['@q---c---E'], ['-----PP---']), 'r', { trace: true });
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.equal(toGrid(r.next)[0], '-@qc-----E');
+  assert.equal(toCart(r.next)[0], '-----PP---');
+  assert.deepEqual(r.steps.map(st => st.moved.map(m => [anchorOf(m.cells), restsOn(m)])),
+    [[[[1, 0], [2, 0]], [[5, 0], [3, 0]]]]);
+});
+
+test('what is not metal stays on the board', () => {
+  assert.equal(toGrid(parked(['@q--s---E'], ['----PP---']))[0], '@q--s---E');
+});
+
+test('a thing in the near slot keeps the can behind it aboard', () => {
+  const s = parked(['@q-sc---E'], ['---PP----']);
+  assert.equal(toGrid(s)[0], '@q-sc---E');
+  assert.equal(held(s), 0);
+});
+
+test('a barrow on a parked skateboard slides off with its load, and is a barrow again', () => {
+  const s = parked(['@---q----E'], ['------PP--']);
+  Object.assign(s.cells[0][7], { o: OCCUPANTS.BAR_R, hold: [OCCUPANTS.SPONGE] });
+  const after = push(s, 'r');
+  assert.equal(toGrid(after)[0], '-@--qs---E');
+  assert.equal(toCart(after)[0], '-----rPP--');
+  assert.equal(held(after), 2);
+});
+
+test('a magnet that faces stuck metal slides off a parked board to it', () => {
+  const s = parked(['@q--c---E'], ['-PP------'], ['----T----']);
+  assert.equal(toGrid(s)[0], '@--qc---E');
+  assert.equal(toCart(s)[0], '-PP------', 'the board stays put');
+});
+
+test('two magnets that face one can on a deck come to rest', () => {
+  const s = parked(['@-q-cp--E'], ['---PP----']);
+  assert.equal(toGrid(s)[0], '@-qc-p--E', 'the first magnet has it');
+});
+
+test('a can that a side magnet has stays where it is when the board rolls on', () => {
+  const s = push(parked(['--l-----', '@-c----E'], ['--------', '-PP-----']), 'r');
+  assert.equal(toGrid(s)[1], '-@c----E');
+  assert.equal(toCart(s)[1], '-----PP-');
+  assert.equal(held(s), 2);
+});
+
+test('a can pulled off a board over a grate falls in it', () => {
+  const s = parked(['@q--c---E'], ['----PP---'], ['---O-----']);
+  assert.equal(toGrid(s)[0], '@q------E');
+});
+
+test('a deck over tar or a grate does not stop the can that slides off it', () => {
+  for (const t of ['T', 'O'])
+    assert.equal(toGrid(parked(['@q--c---E'], ['---PP----'], [`---${t}${t}----`]))[0], '@qc-----E', t);
 });
