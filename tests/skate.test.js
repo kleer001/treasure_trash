@@ -18,7 +18,7 @@ const refused = (grid, cart, dir, water) => {
 };
 
 test('a skateboard that can neither roll nor shed its load is refused', () => {
-  assert.equal(refused(['@C--', 'E---'], ['-PPu', '----'], 'r'), 'canRoom');
+  assert.equal(refused(['@C--c', 'E----'], ['-PPQQ', '-----'], 'r'), 'canRoom');
 });
 
 test('the raccoon follows the skateboard in, exactly as he follows a can', () => {
@@ -102,13 +102,11 @@ test('a skateboard takes in anything single-cell — bag, can, bin, jug, wheelie
   }
 });
 
-test('a skateboard or an empty barrow that meets a pane breaks it, and stops short of it', () => {
-  for (const [name, cart, rest] of [['skateboard', '-PP------', '--PP-----'], ['barrow', '-r-------', '---r-----']]) {
-    const rolled = act(['@---g---E'], [cart], 'r');
-    assert.deepEqual(toGrid(rolled), ['-@------E'], `${name}: the pane is not aboard`);
-    assert.deepEqual(toCart(rolled), [rest], name);
-    assert.equal(toWater(rolled)[0][5], '*', name);
-  }
+test('a skateboard that meets a pane breaks it, and stops short of it', () => {
+  const rolled = act(['@---g---E'], ['-PP------'], 'r');
+  assert.deepEqual(toGrid(rolled), ['-@------E'], 'the pane is not aboard');
+  assert.deepEqual(toCart(rolled), ['--PP-----']);
+  assert.equal(toWater(rolled)[0][5], '*');
   const flush = act(['@--g---E'], ['-PP-----'], 'r');
   assert.deepEqual(toCart(flush), ['-PP-----'], 'it touches the pane already, so it does not move');
   assert.equal(toWater(flush)[0][4], '*');
@@ -116,7 +114,7 @@ test('a skateboard or an empty barrow that meets a pane breaks it, and stops sho
 
 test('a rolling thing goes on through water', () => {
   for (const [name, grid, cart] of [
-    ['skateboard', '@-------E', '-PP------'], ['barrow', '@-------E', '-r-------'],
+    ['skateboard', '@-------E', '-PP------'],
     ['tyre', '@o------E', null], ['chair', '@h------E', null], ['wheelie bin', '@w------E', null],
     ['bicycle', '@YY-----E', null],
   ]) {

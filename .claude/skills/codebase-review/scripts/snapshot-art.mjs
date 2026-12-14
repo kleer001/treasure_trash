@@ -168,8 +168,6 @@ for (const f of Object.keys(BK.FRAMES)) safe(`bicycle.${f}`, () => BK.bicycle(f)
 safe('bicycle.default', () => BK.bicycle());
 const ON = await u('src/art/oneway.js');
 for (const d of Object.keys(ON.ONEWAY)) safe(`oneway.${d}`, () => ON.ONEWAY[d]);
-const BA = await u('src/art/barrow.js');
-for (const d of Object.keys(BA.BARROW)) safe(`barrow.${d}`, () => BA.BARROW[d]);
 const MG = await u('src/art/magnet.js');
 for (const d of Object.keys(MG.MAGNET)) safe(`magnet.${d}`, () => MG.MAGNET[d]);
 const TY = await u('src/art/tyre.js');
@@ -319,7 +317,7 @@ const SPRITE_CALLS = [
   ['furniture', [[[0, 0], [1, 0]], 0, 0, {}]],
 ];
 for (const d of ['u', 'd', 'l', 'r']) SPRITE_CALLS.push(['oneway', [1, 1, d]], ['cabinet', [1, 1, d, true]], ['cabinet', [1, 1, d, false]],
-  ['drawer', [1, 1, d]], ['barrow', [1, 1, d]], ['magnet', [1, 1, d]], ['exit', [1, 1, true, DIRS[d]]], ['exit', [1, 1, false, DIRS[d]]]);
+  ['drawer', [1, 1, d]], ['magnet', [1, 1, d]], ['exit', [1, 1, true, DIRS[d]]], ['exit', [1, 1, false, DIRS[d]]]);
 SPRITE_CALLS.push(['drawer', [1, 1, null]], ['exit', [1, 1, true]]);
 safe('sprites.exitArrowDir', () => { const r = []; for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) r.push(exitArrowDir(6, 4, x, y)); return r; });
 SPRITE_CALLS.forEach(([name, args], i) => drawLog(`sprites.${i}.${name}`, () => createSprites({ ctx: ctxFor, cell: 24 })[name](...args)));
@@ -375,7 +373,6 @@ for (const [bname, board] of BOARDS) {
     call('chair', () => S.chair(x, y));
     call('broom', () => S.broom(x, y));
     for (const f of DIRS4) call(`magnet.${f}`, () => S.magnet(x, y, f));
-    for (const f of DIRS4) call(`barrow.${f}`, () => S.barrow(x, y, f));
     for (const f of CLOSED) {
       call(`cabinet.closed.${f}`, () => S.cabinet(x, y, f, false));
       call(`cabinet.open.${f}`, () => S.cabinet(x, y, f, true));

@@ -51,7 +51,7 @@ const SPRITE_CALLS = [
 ];
 for (const d of DIR_NAMES) {
   SPRITE_CALLS.push(['oneway', [1, 1, d]], ['cabinet', [1, 1, d, true]], ['cabinet', [1, 1, d, false]],
-    ['drawer', [1, 1, d]], ['barrow', [1, 1, d]], ['magnet', [1, 1, d]], ['exit', [1, 1, true, DIRS[d]]], ['exit', [1, 1, false, DIRS[d]]]);
+    ['drawer', [1, 1, d]], ['magnet', [1, 1, d]], ['exit', [1, 1, true, DIRS[d]]], ['exit', [1, 1, false, DIRS[d]]]);
 }
 SPRITE_CALLS.push(['drawer', [1, 1, null]], ['exit', [1, 1, true]]);
 for (const [name, args] of SPRITE_CALLS) {

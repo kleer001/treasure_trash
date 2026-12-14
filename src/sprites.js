@@ -41,8 +41,6 @@ export const PALETTE = {
   chair: '#4a4f57', chairSeat: '#6d7480', castor: '#b9bec6',
   handle: '#a9793f', bristle: '#d8c07a', bristleEdge: '#8e7433',
   cab: '#7b8794', cabEdge: '#4a5560', cabPull: '#d7dce2',
-  barrow: '#b9bfc7', barrowEdge: '#7d858f', barrowWell: '#d3d8de',
-  barrowHandle: '#e8912f', barrowGrip: '#3a3f46',
   magS: '#c2352f', magN: '#3f6cc4', magTip: '#dfe3e8', magEdge: '#7d1f1b',
   holdBand: 'rgba(194,53,47,.28)', holdCore: '#c2352f',
   wheelie: '#3f7d4f', wheelieEdge: '#255034', wheelieRidge: '#2f6a40',
@@ -461,51 +459,6 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
       ctx.fillRect(hx - pw / 2, hy - ph / 2, pw, ph);
     },
 
-    /**
-     * A barrow from above: the tub, and the two handles you take hold of.
-     *
-     * `face` is the way the tub points, which the drawing shows at a glance, before anybody shoves it.
-     */
-    barrow(x, y, face) {
-      const cx = px(x) + CS / 2, cy = px(y) + CS / 2;
-      const [ax, ay] = DIRS[face];
-      const [bx, by] = [-ay, ax];                          // across the line it runs on
-
-      // The handles first, so the tub sits over the ends of them and they read as bolted under.
-      ctx.lineCap = 'round';
-      for (const side of [-1, 1]) {
-        const ox = bx * side * CS * 0.17, oy = by * side * CS * 0.17;
-        const from = -0.47, to = 0.14;                     // from the grip, back under the tub
-        ctx.strokeStyle = P.barrowHandle; ctx.lineWidth = CS * 0.075;
-        ctx.beginPath();
-        ctx.moveTo(cx + ox + ax * CS * from, cy + oy + ay * CS * from);
-        ctx.lineTo(cx + ox + ax * CS * to, cy + oy + ay * CS * to);
-        ctx.stroke();
-        ctx.strokeStyle = P.barrowGrip;
-        ctx.beginPath();
-        ctx.moveTo(cx + ox + ax * CS * from, cy + oy + ay * CS * from);
-        ctx.lineTo(cx + ox + ax * CS * -0.36, cy + oy + ay * CS * -0.36);
-        ctx.stroke();
-      }
-      ctx.lineCap = 'butt';
-
-      const tw = CS * 0.56, th = CS * 0.56;
-      const mx = cx + ax * CS * 0.19, my = cy + ay * CS * 0.19;
-      ctx.fillStyle = P.barrow; ctx.strokeStyle = P.barrowEdge; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(mx - tw / 2, my - th / 2, tw, th, 7);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = P.barrowWell;
-      ctx.beginPath();
-      ctx.roundRect(mx - tw * 0.31, my - th * 0.31, tw * 0.62, th * 0.62, 5);
-      ctx.fill();
-      ctx.strokeStyle = P.barrowWell; ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(mx + ax * tw * 0.5 - bx * tw * 0.34, my + ay * th * 0.5 - by * th * 0.34);
-      ctx.lineTo(mx + ax * tw * 0.5 + bx * tw * 0.34, my + ay * th * 0.5 + by * th * 0.34);
-      ctx.stroke();
-    },
-
     magnet(x, y, face, left) {
       const cx = px(x) + CS / 2, cy = px(y) + CS / 2, r = CS * 0.28;
       const turn = { r: 0, d: Math.PI / 2, l: Math.PI, u: -Math.PI / 2 }[face];
@@ -537,7 +490,7 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
     },
 
     // Where a hold takes the thing it holds, drawn over both. Two things flush against each other
-    // cover the band between them, and a barrow towing a couch looks like one merely touching it.
+    // cover the band between them.
     grip(x, y) {
       const cx = px(x) + CS / 2, cy = px(y) + CS / 2;
       ctx.fillStyle = P.holdCore; ctx.strokeStyle = P.floor; ctx.lineWidth = 2;
@@ -938,9 +891,6 @@ export function drawOccupant(sprites, codes, o, x, y, opts = {}) {
   else if (o === codes.CHAIR) sprites.chair(x, y);
   else if (o === codes.BROOM) sprites.broom(x, y);
   else if (codes.magnetFace(o)) sprites.magnet(x, y, codes.magnetFace(o), codes.magnetLeft(o));
-  // A barrow riding in something is drawn as the barrow it is — being carried is a fact about
-  // where it is, not about what it looks like.
-  else if (codes.carriedFace(o)) sprites.barrow(x, y, codes.carriedFace(o));
   else if (codes.cabinetFace(o)) sprites.cabinet(x, y, codes.cabinetFace(o), codes.isCabinetOpen(o) ? 1 : 0);
   // An occupant with no drawing here would be invisible on the board. That is a rules bug, and the
   // throw shows it at once rather than in a playtest.

@@ -369,7 +369,7 @@ test('a body can be born mid-action, and lands where a rebuilt stage would put i
   settle(stage);
   const born = one(stage, COUCH);
   const rebuilt = one(stageFrom(S(['@---E', '-FF--']), 1), COUCH);
-  for (const k of ['kind', 'ref', 'o', 'tx', 'ty', 'depth'])
+  for (const k of ['kind', 'ref', 'o', 'tx', 'ty'])
     assert.deepEqual(born[k], rebuilt[k], `born ${k}`);
   assert.deepEqual(born.cells, rebuilt.cells, 'and the same footprint, in offsets');
 });

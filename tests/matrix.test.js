@@ -8,9 +8,9 @@ import { analyze } from '../src/solver.js';
 import { generatedRooms } from '../tools/conform.mjs';
 import { actLevels } from '../tools/packs.mjs';
 import { toState } from '../src/format.js';
-import { handlesOf, laneOf, CART_LANE } from '../src/handles.js';
+import { laneOf, CART_LANE } from '../src/handles.js';
 import { cell, pieceCells, isCabinetOpen, cabinetFace,
-         carriedKind, DIRS, chainOf, terrainOf, OCCUPANTS, NONE, TERRAINS } from '../src/rules.js';
+         DIRS, terrainOf, OCCUPANTS, NONE, TERRAINS } from '../src/rules.js';
 
 /** What the boards of every case hold, read off the parsed boards rather than the tables. */
 function staged() {
@@ -18,7 +18,7 @@ function staged() {
   for (const c of cases()) {
     const s = toState({ ...c.room, id: c.id });
     for (const row of s.cells) for (const cc of row) {
-      chainOf(cc).forEach(o => codes.add(o));
+      codes.add(cc.o);
       lanes.add(terrainOf(cc));
       if (cc.grate) lanes.add('grate');
       if (cc.oneway) lanes.add(`oneway ${cc.oneway}`);
@@ -172,22 +172,12 @@ test('a step that forgets a container emptied is caught', () => {
   const s = toState({ ...room, id: 'bend' });
   assert.equal(landsWhereTheBoardSays(s, 'r').ok, true);
   const silent = landsWhereTheBoardSays(s, 'r', st => ({
-    ...st, moved: st.moved.map(m => ({ ...m, becomes: { ...m.becomes, o: m.o } })),
+    ...st, moved: st.moved.map(m => ({ ...m, becomes: m.o })),
   }));
   assert.equal(silent.ok, false, 'a container that sheds without saying what it becomes');
 });
 
 // --- the handle invariant --------------------------------------------------------------------
-
-test('a barrow riding in a barrow is three handles on one cell, not one', () => {
-  const { room } = corridor({ left: { mask: 'r', cargo: '>', hold: 'C' } });
-  const roll = handlesOf(toState({ ...room, id: 'stacked' }));
-  const here = [...roll.values()].filter(d => d.at[0] === 2 && d.at[1] === 2);
-  assert.deepEqual(here.map(d => d.handle).sort(), ['2,2/0', '2,2/1', '2,2/cart']);
-  assert.equal(here.find(d => d.handle === '2,2/cart').ck,
-    carriedKind(here.find(d => d.handle === '2,2/0').o),
-    'the cart and its cargo are the same barrow, so the code cannot be what tells them apart');
-});
 
 test('the handle invariant holds over every board the act rooms reach', () => {
   assert.deepEqual(sweepRooms(actLevels().map(l => l.level)), []);
@@ -200,8 +190,8 @@ test('and over the generated batch, where the odd pairings are', () => {
 });
 
 test('two entries that swap the handles they name are caught', () => {
-  const { room } = corridor({ left: 'C', right: { mask: 'r', cargo: '>', hold: 'C' } });
-  const s = toState({ ...room, id: 'swap' });
+  const s = toState({ id: 'swap', grid: ['#######', '#@Cs--#', '#----E#', '#######'],
+                      cart: ['-------', '---PP--', '-------', '-------'] });
   assert.equal(landsWhereTheBoardSays(s, 'r').ok, true, 'the honest run passes');
   const swapped = landsWhereTheBoardSays(s, 'r', st => {
     const [a, b, ...rest] = st.moved;
@@ -210,7 +200,7 @@ test('two entries that swap the handles they name are caught', () => {
                      { ...b, cells: a.cells, handle: a.handle }, ...rest] };
   });
   assert.equal(swapped.ok, false, 'two entries pointing at each other has to be caught');
-  assert.match(swapped.why, /the step names o \d+ at \d+,\d+\/\d+, which holds occupant o \d+/);
+  assert.match(swapped.why, /the step names o \d+ at \d+,\d+\/loose, which holds occupant o \d+/);
 });
 
 test('an entry naming the wrong handle is caught where no sprite comparison could', () => {
@@ -247,5 +237,5 @@ test('a removal that names what neither the board nor an arrival had is caught',
              spawned: [...st.spawned, { ...g, o: g.o + 2 }] };
   });
   assert.equal(invented.ok, false, 'it took something that was never anywhere');
-  assert.match(invented.why, /gone: the step names o \d+ at \d+,\d+\/\d+, which holds occupant/);
+  assert.match(invented.why, /gone: the step names o \d+ at \d+,\d+\/loose, which holds occupant/);
 });

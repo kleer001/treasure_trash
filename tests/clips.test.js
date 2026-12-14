@@ -134,7 +134,7 @@ const AT_REST = {
   tyre: (S, x, y) => S.tyre(x, y, true), 'tyre on its tread': (S, x, y) => S.tyre(x, y, false), chair: (S, x, y) => S.chair(x, y),
   broom: (S, x, y) => S.broom(x, y),
   magnet: (S, x, y) => S.magnet(x, y, 'r', 'S'), cabinet: (S, x, y) => S.cabinet(x, y, 'u', 0), 'open cabinet': (S, x, y) => S.cabinet(x, y, 'r', 1),
-  barrow: (S, x, y) => S.barrow(x, y, 'l'), couch: (S, x, y) => S.furniture([[x, y], [x + 1, y]]),
+  couch: (S, x, y) => S.furniture([[x, y], [x + 1, y]]),
   'couch up the picture': (S, x, y) => S.furniture([[x, y], [x, y + 1]]),
   bicycle: (S, x, y) => S.bicycle([[x, y], [x + 1, y]]), 'bicycle up the picture': (S, x, y) => S.bicycle([[x, y], [x, y + 1]]),
   rug: (S, x, y) => S.rug([[x, y], [x + 1, y]]), 'rug up the picture': (S, x, y) => S.rug([[x, y], [x, y + 1]]),
@@ -186,7 +186,7 @@ test('a float clip hands the water every place the stage drew its thing, and the
 });
 
 const CAN = toState({ id: 'can', grid: ['#######', '#@C---#', '#E#####'] });
-const tips = m => m.o === CAN_FULL && m.becomes.o === CAN_EMPTY;
+const tips = m => m.o === CAN_FULL && m.becomes === CAN_EMPTY;
 
 for (const [name, glyph] of [['a can', 'C'], ['a box', 'B']]) test(`${name} that empties starts a dump clip`, () => {
   const state = toState({ id: name, grid: ['#######', `#@${glyph}---#`, '#E#####'] }), stage = stageFrom(state, 1, null);
@@ -205,7 +205,7 @@ test('a container that sheds a kind its dump does not take fails loudly, and nam
 test('a container with no dump fails loudly, and names its kind', () => {
   const it = itemsOf(CAN, 'r').find(({ step }) => step.moved.some(tips));
   const odd = structuredClone(it.step);
-  odd.moved.find(tips).becomes.o = 77;
+  odd.moved.find(tips).becomes = 77;
   assert.throws(() => clipsFor(stageFrom(CAN, 1, null)).note(odd, it.next, 0), /kind 77\b/);
 });
 

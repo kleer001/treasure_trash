@@ -10,14 +10,14 @@
 // about the same thing before or after a step, and nothing built on it can follow one object
 // across a whole solution.
 
-import { NONE, cell, chainOf, isCart, isMultiCell } from './rules.js';
-import { CART_LANE, BODY_LANE, RAC_LANE, depthLane, handleAt } from './lanes.js';
+import { NONE, cell, isCart, isMultiCell } from './rules.js';
+import { CART_LANE, BODY_LANE, RAC_LANE, LOOSE_LANE, handleAt } from './lanes.js';
 
 export * from './lanes.js';
 
 /**
  * Every handle a board has, and what stands at each one — carts and bodies first, in raster
- * order, then everything standing on them, down each cell's chain. Each says what it is in the
+ * order, then everything standing on them. Each says what it is in the
  * vocabulary an account entry uses to name it: the cells it covers, its occupant code and its
  * piece id, with `null` where a thing has none.
  *
@@ -30,7 +30,7 @@ export function handlesOf(state) {
     const h = handleAt(at, lane);
     if (out.has(h)) throw new Error(`two things answer to ${h}`);
     what.handle = h; what.at = at; what.lane = lane; what.cells = cells;
-    what.o ??= null; what.ref ??= null; what.ck ??= null;
+    what.o ??= null; what.ref ??= null;
     out.set(h, what);
   };
 
@@ -45,7 +45,7 @@ export function handlesOf(state) {
     const c = cell(state, x, y);
     if (isCart(c)) {
       const own = carts.get(c.cart);
-      if (own) own.cells.push([x, y]); else carts.set(c.cart, { cells: [[x, y]], ck: c.ck });
+      if (own) own.cells.push([x, y]); else carts.set(c.cart, { cells: [[x, y]] });
     }
     if (c.pid !== undefined) {
       const own = bodies.get(c.pid);
@@ -53,12 +53,11 @@ export function handlesOf(state) {
     }
     if (c.o !== NONE && !isMultiCell(c.o)) loose.push([x, y, c]);
   }
-  for (const [ref, { cells, ck }] of carts)
-    put(cells[0], CART_LANE, cells, { what: 'cart', ref, ck });
+  for (const [ref, { cells }] of carts)
+    put(cells[0], CART_LANE, cells, { what: 'cart', ref });
   for (const [ref, { cells, o }] of bodies)
     put(cells[0], BODY_LANE, cells, { what: 'body', ref, o });
-  for (const [x, y, c] of loose)
-    chainOf(c).forEach((o, depth) =>
-      put([x, y], depthLane(depth), [[x, y]], { what: 'occupant', o }));
+  for (const [x, y, { o }] of loose)
+    put([x, y], LOOSE_LANE, [[x, y]], { what: 'occupant', o });
   return out;
 }

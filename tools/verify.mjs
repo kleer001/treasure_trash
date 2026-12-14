@@ -257,8 +257,8 @@ for (const full of walk(root)) {
 // which of a few shapes it is — the reasoning belongs at the site, where it moves with the code.
 
 const ASKS_THE_LANE = {
-  'const taken = ch.map(o => takenBy(c, o, site));': 'the drop every landing goes through',
-  "const taken = takenBy(c, m.o, 'travelled');": 'placed by `land`',
+  'const taken = takenBy(c, o, site);': 'the drop every landing goes through',
+  "const taken = takenBy(c, m.o, 'travelled');": 'placed by `drop`',
   "if (t.slides !== o && !takenBy(cell(s, ...at), t.slides, 'emptied where it landed'))": 'lands on the cell it is already on',
   'const takes = landed.map(([x, y], i) => takenBy(cell(next, x, y), was[i].o, site));': '`rollBy` — a whole roll, before any of it is written',
   "const taken = takenBy(c, TRASH, 'torn open');": 'about a thing that does not exist yet',
@@ -269,10 +269,15 @@ const ASKS_THE_LANE = {
 };
 
 const PLACES_BY_HAND = {
-  'c.o = ch.length ? ch[0] : NONE;': 'setChain — the one write',
-  'else c.o = TRASH;': 'layTrash — the other one',
+  'else if (!taken) c.o = o;': 'drop — the one place a thing is put down',
+  'else c.o = TRASH;': 'layTrash — the one place trash is',
+  'cell(next, ...file[j]).o = was;': 'a load shoved along a cart it is already on',
+  'cell(next, ...file[0]).o = o;': 'a thing shoved onto a cart, whose deck is not the ground',
+  'c.o = it.o;': 'a thing a hit cart scoops where it stands',
+  'cell(next, ...to).o = o;': 'a load pulled along the cart it is already on',
+  'now.o = loads[i][j]; now.cart = cid;': 'a cart moving with its loads aboard',
   'cell(s, ...at).o = t.slides;': 'what a container turns into where it landed',
-  'c.o = w.o; c.hold = w.hold; c.pid = w.pid; c.cart = w.cart; c.ck = w.ck; c.grip = w.grip;': '`writeCell` — a lifted cell put down, by `put` or by a swept line',
+  'c.o = w.o; c.pid = w.pid; c.cart = w.cart; c.grip = w.grip;': '`writeCell` — a lifted cell put down, by `put` or by a swept line',
   'for (const p of [at, draw]) { const c = cell(next, ...p); c.o = open; c.pid = pid; }': 'a cabinet opening — a birth, not a landing',
   'cell(next, ...to(rear, 0)).o = WHEELIE_EMPTY;': 'a bin becoming empty where it stands',
 };
@@ -290,10 +295,9 @@ const onlyAsListed = (lines, what, hits, listed) => {
   const lines = readFileSync(resolve(root, 'src/rules.js'), 'utf8').split('\n');
   onlyAsListed(lines, 'the lane is asked only where it is written down that it is asked',
     t => t.includes('takenBy(') && !t.startsWith('const takenBy'), ASKS_THE_LANE);
-  // Clearing a cell is not a placement — nothing arrives, so no lane is owed an answer — and
-  // `becomes.o` is the step describing the board rather than changing it.
+  // Clearing a cell is not a placement: nothing arrives, so no lane is owed an answer.
   onlyAsListed(lines, 'an occupant is put on a cell only in the ways that are written down',
-    t => /\.o *=[^=]/.test(t) && !/\.o *= *(NONE|undefined)\b/.test(t) && !/\.becomes\.o *=/.test(t),
+    t => /\.o *=[^=]/.test(t) && !/\.o *= *(NONE|undefined)\b/.test(t),
     PLACES_BY_HAND);
 }
 

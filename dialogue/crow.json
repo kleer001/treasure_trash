@@ -610,18 +610,6 @@
       "A magnet. I don't get it. I can't look away."
     ]
   },
-  "meet.barrow": {
-    "event": "The first room that has the barrow in it",
-    "hint": false,
-    "face": "ex_snicker",
-    "talk": "chatty",
-    "once": "ever",
-    "lines": [
-      "A wheelbarrow. One wheel. Lotta confidence.",
-      "Wheelbarrow. Somebody left their work out here.",
-      "A barrow. It scoops stuff up. Handy, kid."
-    ]
-  },
   "meet.skateboard": {
     "event": "The first room that has the skateboard in it",
     "hint": false,
@@ -1137,17 +1125,6 @@
       "Load slid off the back. Sloppy, kid.",
       "Plop. Off the back it goes.",
       "Lost the load. The deck didn't mind."
-    ]
-  },
-  "piece.barrowScoops": {
-    "event": "The wheelbarrow scoops something up",
-    "hint": false,
-    "face": "ex_snicker",
-    "talk": "verbose",
-    "lines": [
-      "Scooped it up. Barrow's earnin' its keep.",
-      "In the barrow it goes. Neat.",
-      "Barrow's got it. One wheel, one job."
     ]
   },
   "piece.magnetGrabs": {

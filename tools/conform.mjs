@@ -48,7 +48,7 @@ export function disagreement(mine, theirs) {
     if (!(k in mine)) continue;
     if (norm(mine[k]) !== norm(theirs[k])) return `${k}: ${norm(mine[k])} vs ${norm(theirs[k])}`;
   }
-  for (const k of ['grid', 'cart', 'water', 'hold']) {
+  for (const k of ['grid', 'cart', 'water']) {
     if (!(k in mine)) continue;
     if (!sameRows(mine[k], theirs[k])) return `${k} differs`;
   }
@@ -90,11 +90,7 @@ export function generatedRooms(count, seed) {
                   '$Bw', 'xPC', 'F$', '$bw',
                   // the rest of the roster
                   '$s', 'Cd', '$g', 'oO', '$o', 'UC', 'Y$', 'Uo', 'hC', '$h', 'r$', 'rC',
-                  'a$', 'mC', 'eo', 'kU', 'qC', 'f$', 'pU', 'q$C', 'rh$', 'dg', 'sC', 'YU', 'Pq',
-                  // the barrow, at every facing, forwards and backwards into things
-                  'rF', 'r$', 'rC', 'lF', 'l$', 'lC', 'uF', 'u$', 'dC', 'd$', 'lo', '$rb',
-                  // and a barrow meeting a barrow, which is a barrow being carried
-                  'rr', 'rl', 'ru', 'dd', 'rrC', 'rr$', 'Prr', 'rlC'];
+                  'a$', 'mC', 'eo', 'kU', 'qC', 'f$', 'pU', 'q$C', 'rh$', 'dg', 'sC', 'YU', 'Pq'];
   const out = [];
   for (let i = 0; out.length < count && i < count * 40; i++) {
     const [w, h] = [[8, 4], [8, 5], [7, 5], [9, 5]][Math.floor(rnd() * 4)];
@@ -108,32 +104,6 @@ export function generatedRooms(count, seed) {
     out.push({ name: `generated#${out.length}`, level: { id: 'gen', ...room } });
   }
   return out;
-}
-
-/**
- * Rooms that START with a stack: a barrow holding a barrow that is holding something.
- *
- * Random rooms rarely reach one, so the lane that carries a load inside a load would be asked
- * for by nothing, and a port that dropped it on the floor would agree with everything the
- * corpus happened to try. These start on the boards that lane exists for, and the sampler then
- * takes them apart a direction at a time like any other room.
- */
-function nestedRooms() {
-  const rooms = [
-    // Along its facing, at a wall, at a can, and at another barrow.
-    { grid: ['#########', '#-@->---#', '#------E#', '#########'], cart: ['---------', '----r----', '---------', '---------'], hold: ['4,1 C'] },
-    { grid: ['#########', '#-@->-C-#', '#------E#', '#########'], cart: ['---------', '----r----', '---------', '---------'], hold: ['4,1 c'] },
-    { grid: ['#########', '#-@->---#', '#------E#', '#########'], cart: ['---------', '----r-s--', '---------', '---------'], hold: ['4,1 $'] },
-    { grid: ['#########', '#-@-<-C-#', '#------E#', '#########'], cart: ['---------', '----l----', '---------', '---------'], hold: ['4,1 C'] },
-    { grid: ['#######', '#--@--#', '#-v---#', '#-----#', '#E----#', '#######'], cart: ['-------', '-------', '--d----', '-------', '-------', '-------'], hold: ['2,2 C'] },
-    { grid: ['##########', '#-@->----#', '#-------E#', '##########'], cart: ['----------', '----r-PP--', '----------', '----------'], hold: ['4,1 C'] },
-    { grid: ['##########', '#-@->----#', '#-------E#', '##########'], cart: ['----------', '----r-----', '----------', '----------'],
-      water: ['----------', '------O%--', '----------', '----------'], hold: ['4,1 $'] },
-    { grid: ['##########', '#-@->----#', '#-------E#', '##########'], cart: ['----------', '----r-----', '----------', '----------'],
-      water: ['----------', '------~T--', '----------', '----------'], hold: ['4,1 C'] },
-    { grid: ['##########', '#-@->--q-#', '#-------E#', '##########'], cart: ['----------', '----r-----', '----------', '----------'], hold: ['4,1 C'] },
-  ];
-  return rooms.map((room, i) => ({ name: `nested#${i}`, level: { id: 'nest', ...room } }));
 }
 
 /**
@@ -160,7 +130,7 @@ const WINDOW = 256;
 export async function conform(command, { rooms = null, steps = 120, random = 40, seed = 7,
                                          log = console.log } = {}) {
   const engine = connect(command);
-  const corpus = rooms ?? [...actLevels(), ...nestedRooms(), ...generatedRooms(random, seed)];
+  const corpus = rooms ?? [...actLevels(), ...generatedRooms(random, seed)];
   const tally = { rooms: 0, answers: 0, measures: 0, steps: 0, skipped: 0 };
   const failures = [];
 

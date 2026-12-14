@@ -5,8 +5,8 @@
 import {
   NONE, BAG, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY, JUG, JUG_EMPTY,
   FURNITURE, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM, TRASH,
-  MOVE, TEAR, DIRS, cell, inGrid, deepCells, stateKey, bagsLeft, exitLit, isWon, BAGS_IN,
-  isCabinetClosed, isCabinetOpen, isMagnet, isCarriedBarrow, isCart, isBarrow, cartKindOf,
+  MOVE, TEAR, DIRS, cell, inGrid, stateKey, bagsLeft, exitLit, isWon, BAGS_IN,
+  isCabinetClosed, isCabinetOpen, isMagnet, isCart,
   isTar, isGrease, isGlass, isGrate, gripTarget, rollsHere,
 } from './rules.js';
 import { laneOf, CART_LANE, BODY_LANE } from './lanes.js';
@@ -23,7 +23,6 @@ const HOLDS = [
   ['tire', o => o === TIRE_H || o === TIRE_V], ['bicycle', o => o === BICYCLE], ['rug', o => o === RUG],
   ['chair', o => o === CHAIR], ['broom', o => o === BROOM],
   ['cabinet', o => isCabinetClosed(o) || isCabinetOpen(o)], ['magnet', isMagnet],
-  ['barrow', isCarriedBarrow],
 ];
 const GROUNDS = [
   ['water', c => c.water || c.bridge], ['tar', isTar], ['grease', isGrease], ['glass', isGlass],
@@ -33,9 +32,9 @@ const GROUNDS = [
 /** The names of every piece and ground on a board, as the `meet.*` events spell them. */
 export function namesOn(s) {
   const out = new Set();
-  for (const o of deepCells(s)) for (const [name, is] of HOLDS) if (is(o)) out.add(name);
   for (const row of s.cells) for (const c of row) {
-    if (isCart(c)) out.add(isBarrow(cartKindOf(c)) ? 'barrow' : 'skateboard');
+    for (const [name, is] of HOLDS) if (is(c.o)) out.add(name);
+    if (isCart(c)) out.add('skateboard');
     for (const [name, is] of GROUNDS) if (is(c)) out.add(name);
   }
   return out;
@@ -44,7 +43,7 @@ export function namesOn(s) {
 /** The full ones the door waits on, as `[name, count]` in the order HOLDS names them. */
 export function fullOn(s) {
   const n = new Map();
-  for (const o of deepCells(s)) if (BAGS_IN[o]) {
+  for (const row of s.cells) for (const { o } of row) if (BAGS_IN[o]) {
     const [name] = HOLDS.find(([, is]) => is(o));
     n.set(name, (n.get(name) ?? 0) + BAGS_IN[o]);
   }
@@ -95,11 +94,11 @@ export function pieceEvents(r, dir) {
   const [sx, sy] = DIRS[dir];
   steps.forEach((st, k) => {
     const before = frames[k];
-    const cartRoll = st.moved.some(m => laneOf(m.handle) === CART_LANE && m.becomes?.lane === CART_LANE && travel(m));
+    const cartRoll = st.moved.some(m => laneOf(m.handle) === CART_LANE && travel(m));
     cartRun = cartRoll ? cartRun + 1 : 0;
     roll = Math.max(roll, cartRun);
     for (const m of st.moved) {
-      const lane = laneOf(m.handle), d = travel(m), [x, y] = m.cells[0], o = m.o, to = m.becomes?.o;
+      const lane = laneOf(m.handle), d = travel(m), [x, y] = m.cells[0], o = m.o, to = m.becomes;
       if (d && lane !== 'rac' && m.parent == null) things.add(m.ref !== undefined ? `#${m.ref}` : `${k}:${m.handle}`);
       if (o === CAN_FULL && to === CAN_EMPTY) out.add('piece.canSheds');
       if (o === BIN && to === BIN_EMPTY) out.add('piece.boxTipped');
@@ -113,17 +112,9 @@ export function pieceEvents(r, dir) {
         if (o === TIRE_H || o === TIRE_V) out.add('piece.tireRolls');
         if (o === CHAIR) out.add('piece.chairRolls');
       } else if (d > 1 && lane !== CART_LANE) out.add('piece.grease');
-      if (lane === CART_LANE && cartRoll && inGrid(before, x, y) && isCart(cell(before, x, y)) && !isBarrow(cartKindOf(cell(before, x, y))))
-        out.add('piece.skateRolls');
-      if (m.parent === null && m.dx === -sx && m.dy === -sy && !cartRoll && inGrid(before, x, y)) {
-        const c = cell(before, x, y);
-        if (isCart(c) && !isBarrow(cartKindOf(c))) out.add('piece.skateSlop');
-      }
-      if (m.parent != null && inGrid(before, x, y) && !isCart(cell(before, x, y))) {
-        const [ex, ey] = [x + m.dx, y + m.dy], after = frames[k + 1];
-        if (inGrid(after, ex, ey) && isCart(cell(after, ex, ey)) && isBarrow(cartKindOf(cell(after, ex, ey))))
-          out.add('piece.barrowScoops');
-      }
+      if (lane === CART_LANE) out.add('piece.skateRolls');
+      if (m.parent === null && m.dx === -sx && m.dy === -sy && !cartRoll && inGrid(before, x, y)
+          && isCart(cell(before, x, y))) out.add('piece.skateSlop');
     }
     for (const g of st.gone) {
       if (g.effect === 'falls') out.add('piece.grate');

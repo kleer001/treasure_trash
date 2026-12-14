@@ -11,14 +11,6 @@
 
 import { cell } from './rules.js';
 
-const same = (a, b) => {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    const x = a ?? [], y = b ?? [];
-    return x.length === y.length && x.every((v, i) => v === y[i]);
-  }
-  return a === b;
-};
-
 /**
  * Returns each cell that differs between two boards, with the lanes that differ on it. The lanes
  * matter: see `unnamedOver`.
@@ -30,8 +22,8 @@ function changedCells(a, b) {
   for (let y = 0; y < a.rows; y++) for (let x = 0; x < a.cols; x++) {
     const p = cell(a, x, y), q = cell(b, x, y);
     let lanes = null;
-    for (const k in p) if (!same(p[k], q[k])) (lanes ??= []).push(k);
-    for (const k in q) if (!(k in p) && !same(p[k], q[k])) (lanes ??= []).push(k);
+    for (const k in p) if (p[k] !== q[k]) (lanes ??= []).push(k);
+    for (const k in q) if (!(k in p) && q[k] !== undefined) (lanes ??= []).push(k);
     if (lanes) out.push({ at: `${x},${y}`, lanes });
   }
   return out;

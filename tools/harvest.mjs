@@ -34,7 +34,6 @@ import { parseLurd } from '../src/format.js';
 // them with.
 const DOMINOES = new Set(['F', 'P', 'Y', 'U']);
 const POOLS = { F: [...'FGHKMN'], P: [...'PQR'], Y: [...'YZ'], U: [...'UV'] };
-const BARROWS = new Set([...'uvdelmrs']);
 
 // Walls make a bigger board affordable.
 const SHAPES = [[8, 4], [8, 5], [7, 5], [9, 5], [7, 4]];
@@ -141,11 +140,11 @@ export function placeOn(group, plan, w, h, rnd, opts = {}) {
     } else {
       const c = takeOne();
       if (!c) return null;
-      if (BARROWS.has(g)) cart[c[1]][c[0]] = g; else grid[c[1]][c[0]] = g;
+      grid[c[1]][c[0]] = g;
     }
   }
   const room = { id: 'harvest', grid: grid.map(r => r.join('')) };
-  if ([...group].some(g => g === 'P' || BARROWS.has(g))) room.cart = cart.map(r => r.join(''));
+  if ([...group].includes('P')) room.cart = cart.map(r => r.join(''));
   if (plan.water) room.water = plan.water.map(r => r.map(c => (c ? WET : '-')).join(''));
   return room;
 }

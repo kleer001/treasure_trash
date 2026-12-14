@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BARROW } from '../src/art/barrow.js';
 import { SPONGE } from '../src/art/sponge.js';
 import { CARDBOARD } from '../src/art/cardboard.js';
 import { soakedCardboard, soakedSponge, SOAKED_LOOK } from '../src/art/soaked.js';
@@ -34,7 +33,7 @@ function drawn(name, s) {
   }
 }
 
-const STATICS = { BARROW, SPONGE, CARDBOARD, GRATE, ONEWAY, TYRE, CHAIR, BROOM, CABINET, CABINET_OPEN, RUG, COUCH,
+const STATICS = { SPONGE, CARDBOARD, GRATE, ONEWAY, TYRE, CHAIR, BROOM, CABINET, CABINET_OPEN, RUG, COUCH,
   MAGNET, SKATEBOARD, BICYCLE: bicycle() };
 
 for (const [name, v] of Object.entries(STATICS))

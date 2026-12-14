@@ -1,12 +1,12 @@
 // Treasure Trash — the rules. Pure, deterministic, no DOM, no I/O. The game, the solver
 // and the verifier all import this module.
 
-import { handleAt, anchorOf, depthLane, rasterOrder,
-         CART_LANE, BODY_LANE } from './lanes.js';
+import { handleAt, anchorOf, rasterOrder,
+         CART_LANE, BODY_LANE, LOOSE_LANE } from './lanes.js';
 
 // Occupant codes. `stateKey` encodes each as one printable character, so the list can grow.
 export const NONE = 0, BAG = 1, CAN_FULL = 2, CAN_EMPTY = 3, TRASH = 4,
-             // 6 is retired.
+             // 6 and 35 to 38 are retired.
              BIN = 5, WHEELIE = 7, WHEELIE_EMPTY = 8, JUG = 9, FURNITURE = 10,
              BIN_EMPTY = 11, JUG_EMPTY = 12, SPONGE = 13, CARDBOARD = 14, PANE = 15,
              TIRE_H = 16, TIRE_V = 17, BICYCLE = 18, RUG = 19, CHAIR = 20, BROOM = 21,
@@ -17,9 +17,6 @@ export const NONE = 0, BAG = 1, CAN_FULL = 2, CAN_EMPTY = 3, TRASH = 4,
              // Codes are handed out, never renumbered: several predicates read them as ranges, so a
              // code that moves is a board that means something else.
              MAG_U = 31, MAG_D = 32, MAG_L = 33, MAG_R = 34,
-             // A barrow being CARRIED needs its own codes. One cell holds one cart, so a barrow
-             // riding in something cannot also be one.
-             BAR_U = 35, BAR_D = 36, BAR_L = 37, BAR_R = 38,
              // The magnet with its poles the other way round.
              MAGN_U = 39, MAGN_D = 40, MAGN_L = 41, MAGN_R = 42;
 
@@ -34,35 +31,6 @@ export const cabinetFace = o =>
      [CABO_U]: 'u', [CABO_D]: 'd', [CABO_L]: 'l', [CABO_R]: 'r' })[o];
 export const isCabinetClosed = o => o >= CABC_U && o <= CABC_R;
 export const isCabinetOpen = o => o >= CABO_U && o <= CABO_R;
-/** The codes for a barrow riding as cargo. Each code also gives the way the barrow faces. */
-export const isCarriedBarrow = o => o >= BAR_U && o <= BAR_R;
-const carriedAs = k => BAR_U + (k - BARROW_U);
-export const carriedKind = o => BARROW_U + (o - BAR_U);
-export const carriedFace = o => (isCarriedBarrow(o) ? barrowFace(carriedKind(o)) : undefined);
-
-// --- what a cell is carrying ---------------------------------------------------------------
-// A cell holds a CHAIN, not one occupant, because a carried barrow can hold another barrow.
-// `o` is the outermost thing and `hold` is what rides inside it, outermost first.
-//
-// A bare occupant is a chain of one, so code that moves one still reads and writes `o`.
-
-/** Everything riding in this cell, outermost first; empty when the cell holds nothing. */
-export const chainOf = c => (c.o === NONE ? [] : c.hold !== undefined ? [c.o, ...c.hold] : [c.o]);
-
-/** `hold` is cleared with `= undefined` rather than `delete`: deleting a property drops the cell
- *  into dictionary mode. */
-export const setChain = (c, ch) => {
-  c.o = ch.length ? ch[0] : NONE;
-  if (ch.length > 1) c.hold = ch.slice(1);
-  else if (c.hold !== undefined) c.hold = undefined;
-};
-
-/** Every occupant code on the board, as one flat list, at every depth of every chain. */
-export const deepCells = s => {
-  const out = [];
-  for (const row of s.cells) for (const c of row) out.push(...chainOf(c));
-  return out;
-};
 
 export const MAGNET_REACH = 3;
 const MAGNET_FACES = { [MAG_U]: 'u', [MAG_D]: 'd', [MAG_L]: 'l', [MAG_R]: 'r',
@@ -78,7 +46,7 @@ export const OCCUPANTS = {
   NONE, BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, WHEELIE, WHEELIE_EMPTY, JUG, FURNITURE,
   BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
-  MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R, BAR_U, BAR_D, BAR_L, BAR_R, carriedFace,
+  MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R,
   // The cabinet is the one kind whose drawing needs more than its code, so the questions the
   // renderer has to ask travel with the codes rather than being re-derived over there.
   cabinetFace, isCabinetOpen, magnetFace, magnetLeft,
@@ -118,9 +86,7 @@ const rollsBody = (o, cells, dx) => {
 
 export const rollsHere = (s, x, y, dx, dy) => {
   const c = cell(s, x, y);
-  if (isCart(c)) return isBarrow(cartKindOf(c))
-    ? !isHeavyCart(s, c.cart) && barrowRollsAlong(cartKindOf(c), dx)
-    : skateRollsAlong(s, c.cart, dx);
+  if (isCart(c)) return skateRollsAlong(s, c.cart, dx);
   if (isMultiCell(c.o)) return rollsBody(c.o, pieceCells(s, c.pid), dx);
   return rollsAlong(c, dx, dy);
 };
@@ -198,10 +164,7 @@ export const MOVE = 'move', PUSH = 'push', TEAR = 'tear';
 
 export const cloneState = s => ({
   cols: s.cols, rows: s.rows, rac: { ...s.rac },
-  // `hold` is the one field that is not a scalar, so it is the one a spread would SHARE. A
-  // shared array is a write on one board arriving on another, which no test would see as
-  // anything but a wrong answer several moves later.
-  cells: s.cells.map(row => row.map(c => (c.hold ? { ...c, hold: [...c.hold] } : { ...c }))),
+  cells: s.cells.map(row => row.map(c => ({ ...c }))),
 });
 
 export const inGrid = (s, x, y) => x >= 0 && y >= 0 && x < s.cols && y < s.rows;
@@ -237,35 +200,16 @@ const mayEnter = (s, x, y, dx, dy) => {
   return w === undefined || (DIRS[w][0] === dx && DIRS[w][1] === dy);
 };
 
-// Carts are not interchangeable once they have kinds, and `stateKey` labels them by first
-// appearance — so the kind travels in the key beside the label, or two different boards key
-// alike.
-export const SKATE = 0, BARROW_U = 1, BARROW_D = 2, BARROW_L = 3, BARROW_R = 4;
-export const CART_KINDS = 5;
-export const cartKindOf = c => c.ck ?? SKATE;
-
-export const isBarrow = k => k >= BARROW_U && k <= BARROW_R;
-export const barrowFace = k =>
-  ({ [BARROW_U]: 'u', [BARROW_D]: 'd', [BARROW_L]: 'l', [BARROW_R]: 'r' })[k];
-export const barrowScoops = (k, dx, dy) => {
-  const f = DIRS[barrowFace(k)];
-  return f !== undefined && dx === f[0] && dy === f[1];
-};
-
 // --- the magnet ------------------------------------------------------------------------------
 
 const METAL = new Set([CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY,
                        TIRE_H, TIRE_V, BICYCLE, CHAIR,
                        CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
                        MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R]);
-const isMetalCode = o => METAL.has(o) || isCarriedBarrow(o);
-const isMetal = c => isMetalCode(c.o) || (isCart(c) && isBarrow(cartKindOf(c)));
-
-/** What a field meets in a cell: a magnet's poles come before the barrow that carries it. */
-const metalOf = c => (isCart(c) && isBarrow(cartKindOf(c)) && !isMagnet(c.o) ? carriedAs(cartKindOf(c)) : c.o);
+const isMetal = c => METAL.has(c.o);
 
 /** Whether the cell holds a load that a pull takes off its cart, rather than cart and all. */
-const ridesBoard = c => c.o !== NONE && isCart(c) && !isBarrow(cartKindOf(c));
+const ridesBoard = c => c.o !== NONE && isCart(c);
 
 /** The first cell within reach of (x, y) along `u`, short of any wall, that `hit` takes; or null. */
 const alongField = (s, x, y, [ux, uy], hit) => {
@@ -316,7 +260,7 @@ function fieldTakes(s, at, os, dx, dy, skip) {
       const f = DIRS[magnetFace(o)];
       if ((dx !== f[0] || dy !== f[1]) && ray(x, y, f, c => isMetal(c) && !repels(o, c.o))) return true;
     }
-    return isMetalCode(o)
+    return METAL.has(o)
       && Object.values(DIRS).some(u => (dx !== u[0] || dy !== u[1]) && ray(x, y, u, c => facing(u)(c) && !repels(c.o, o)));
   });
 }
@@ -355,29 +299,19 @@ const fieldCatch = (s, front, left, dx, dy) => (i, j) =>
   fieldTakes(s, [[front[i][0] + j * dx, front[i][1] + j * dy]], [cell(s, ...front[i]).o], dx, dy, left);
 
 // --- holds ---------------------------------------------------------------------------------
-// A hold is an EDGE, and it is written on the HOLDER: `grip` is the signed offset along the
+// A hold is an EDGE, and it is written on the HOLDER: `grip` is the offset along the
 // holder's own axis to whatever it has hold of. Nothing is written on the held thing, which is
 // what lets several holders have hold of one object without competing for a field on it — and
-// what makes the direction of a hold readable, so a held magnet can tell its holder from its
-// load. Both the barrow's tow and the magnet's chain ride in this one lane.
+// what makes the direction of a hold readable, so a held magnet can tell its holder from its load.
 
 // CUT is written into the grip lane, not beside it, so every copy of a hold carries the cut with
 // it. `explain` clears it from the boards it returns.
 const CUT = 0;
 const holds = c => c.grip !== undefined && c.grip !== CUT;
 
-const gripAxis = (s, x, y) => {
-  const c = cell(s, x, y);
-  if (isMagnet(c.o)) return DIRS[magnetFace(c.o)];
-  if (isCart(c) && isBarrow(cartKindOf(c))) return DIRS[barrowFace(cartKindOf(c))];
-  return undefined;
-};
-
 export const gripTarget = (s, x, y) => {
-  const c = cell(s, x, y);
-  if (!holds(c)) return null;
-  const f = gripAxis(s, x, y);
-  if (!f) return null;
+  const c = cell(s, x, y), f = DIRS[magnetFace(c.o)];
+  if (!holds(c) || !f) return null;
   const p = [x + f[0] * c.grip, y + f[1] * c.grip];
   return inGrid(s, ...p) ? p : null;
 };
@@ -414,10 +348,6 @@ const complexCells = (s, at) => {
 
 export const inAHold = (s, x, y) =>
   holds(cell(s, x, y)) || holdersOf(s, x, y).length > 0;
-const barrowRollsAlong = (k, dx) => {
-  const f = DIRS[barrowFace(k)];
-  return f !== undefined && (dx !== 0) === (f[0] !== 0);
-};
 
 /**
  * A skateboard's axis comes off its footprint, the way a rug's and a bicycle's do, so there is no
@@ -484,35 +414,31 @@ function intoCart(s, cid, entry, dx, dy) {
   for (let p = entry; cartAt(s, p) === cid; p = [p[0] + dx, p[1] + dy]) file.push(p);
   const last = file[file.length - 1];
   const beyond = [last[0] + dx, last[1] + dy];
-  const out = chainOf(cell(s, ...last));
-  if (out.length && !isOccupiable(s, ...beyond)) return { blame: [beyond], flush: [beyond] };
-  if (out.length && !tipFits(s, out[0], beyond, dx, dy))
-    return { blame: [tipsInto(out[0], beyond, dx, dy)], flush: [] };
+  const out = cell(s, ...last).o;
+  if (out !== NONE && !isOccupiable(s, ...beyond)) return { blame: [beyond], flush: [beyond] };
+  if (!tipFits(s, out, beyond, dx, dy))
+    return { blame: [tipsInto(out, beyond, dx, dy)], flush: [] };
   return { file, beyond, out, dx, dy };
 }
 
-/**
- * Takes the chain `ch` off a cart at `from` and lands it on `to`. Returns what the landing cell
- * took it with, or null.
- */
-function unload(next, from, to, ch, becomes, step) {
-  const m = moves({ o: ch[0], from, to, parent: null, becomes });
-  if (step) step.moved.push(m);
+/** Takes `o` off a cart at `from` and lands it on `to`. Returns what the landing cell took it with, or null. */
+function unload(next, from, to, o, becomes, step) {
+  const m = moves({ o, from, to, parent: null, becomes });
+  step.moved.push(m);
   const taken = tookIt(step, cell(next, ...to), m);
-  land(next, to, ch, step, m);
+  drop(next, to, o);
   return taken;
 }
 
 function applyIntoCart(s, next, cid, { file, beyond, out, dx, dy }, o, step) {
   for (let j = file.length - 1; j > 0; j--) {
-    const was = chainOf(cell(s, ...file[j - 1]));
-    setChain(cell(next, ...file[j]), was);
-    if (step) was.forEach((o, k) =>
-      step.moved.push(moves({ o, from: file[j - 1], to: file[j], parent: cid, at: k })));
+    const was = cell(s, ...file[j - 1]).o;
+    cell(next, ...file[j]).o = was;
+    if (was !== NONE) step.moved.push(moves({ o: was, from: file[j - 1], to: file[j], parent: cid }));
   }
-  setChain(cell(next, ...file[0]), [o]);
-  if (out.length && !unload(next, file[file.length - 1], beyond, out, landsAs(out[0]), step))
-    tipOut(next, out[0], beyond, dx, dy, step);
+  cell(next, ...file[0]).o = o;
+  if (out !== NONE && !unload(next, file[file.length - 1], beyond, out, landsAs(out), step))
+    tipOut(next, out, beyond, dx, dy, step);
 }
 
 const canPour = (s, x, y) =>
@@ -538,66 +464,20 @@ const reasonFor = (s, blockers, fallback) => {
   return fallback;
 };
 
-const freeCart = s => {
-  let top = -1;
-  for (const row of s.cells) for (const c of row) if (c.cart !== undefined && c.cart > top) top = c.cart;
-  return top + 1;
-};
-
-/**
- * The one place cargo is put down.
- *
- * And the one place a carried barrow stops being cargo. It rode as an occupant because a cell
- * holds one cart and it was in somebody else's. It stops here, rather than at each place cargo
- * leaves a cart, so no one of those places can forget and leave a barrow lying about as a code
- * nothing can shove.
- *
- * `ch` is a chain, and what comes back is what the STEP has to say about it: the id of the cart
- * the head became, when it became one.
- */
-const drop = (s, at, ch, site = 'set down') => {
+/** The one place a thing is put down. Returns what the cell took it with, or null. */
+const drop = (s, at, o, site = 'set down') => {
   const c = cell(s, ...at);
-  // The lane is asked here and its answer comes back with the write, so a landing cannot be
-  // half done.
-  const taken = ch.map(o => takenBy(c, o, site));
-  const head = ch[0];
-  if (head === TRASH) { layTrash(c); return { taken }; }
-  if (taken[0]) return { taken };
-  if (isCarriedBarrow(head)) {
-    c.cart = freeCart(s); c.ck = carriedKind(head);
-    setChain(c, ch.slice(1));
-    return { cart: c.cart, taken };
-  }
-  setChain(c, ch);
-  return { taken };
-};
-
-/**
- * Lands a chain with `drop`, and writes the step entries that go with it. `m` is the `moved` entry
- * for the head, if the caller made one; everything the head was carrying travels with it and needs
- * one of its own.
- *
- * Every place a loaded chain comes to rest goes through here, so no one of them can put one
- * down and leave the load drawn where the cart used to be.
- */
-const land = (s, at, ch, step, m = null) => {
-  // The lane is asked before the drop, because the drop is what can change it.
-  const { cart, taken } = drop(s, at, ch);
-  // A cart's identity cannot ride in an occupant code, so `becomes` names all three fields.
-  if (cart !== undefined && m) m.becomes = { lane: CART_LANE, o: null, ref: cart };
-  if (!step) return;
-  for (let i = 1; i < ch.length; i++) {
-    const from = m ? anchorOf(m.cells) : at;
-    step.moved.push(moves({ o: ch[i], from, to: at, at: i, rests: i - 1, parent: cart ?? null }));
-    if (taken[i]) step.gone.push(leaves({ o: ch[i], cells: [from], at: i, ...taken[i] }));
-  }
+  const taken = takenBy(c, o, site);
+  if (o === TRASH) layTrash(c);
+  else if (!taken) c.o = o;
+  return taken;
 };
 
 // --- the motion account -------------------------------------------------------------------
 // A board says what is where, not what moved where, so a traced action carries a step. The
 // schema is stage.js's contract; the branches that fill it are the spec for what goes in it.
 //
-//   moved    { handle, cells, o, ref, dx, dy, becomes: { lane, o, ref }, parent?, effect?, blow? }
+//   moved    { handle, cells, o, ref, dx, dy, becomes, parent?, effect?, blow? }
 //   spawned  { handle, cells, o, ref, lane, from, effect?, parent? }
 //   gone     { handle, cells, o, ref, effect? }
 //   impact   boolean
@@ -609,9 +489,8 @@ const land = (s, at, ch, step, m = null) => {
 // `handles.js` — and `cells`, the SPAN that thing covers on the board that holds it.
 //
 // `o` and `ref` say what the board holding it has there, in that board's own words: an occupant
-// code, a piece or cart id, `null` for whichever a thing has not got. A movement's `becomes` gives
-// the same fields for where it comes to rest: `lane` is how deep in that cell, or the cart or body
-// lane of a thing that rests as one.
+// code, a piece or cart id, `null` for whichever a thing has not got. A movement's `becomes` is
+// the occupant code that it comes to rest as.
 //
 // `dx, dy` is the translation, and the far end of a move is the span shifted by it. Nothing
 // stamps where a thing arrives, so the two ends of a move are two statements rather than one
@@ -626,32 +505,26 @@ const land = (s, at, ch, step, m = null) => {
 // An `effect` never says that a thing left. It says HOW it leaves, and it appears only where the
 // animation differs.
 
-const FLOOR = depthLane(0);
-
 /**
- * Builds one movement entry. An occupant gives the cell it sets off from and how deep it stands
- * there; a body gives its whole span and its own lane. What it comes to rest as defaults to what it
- * set off as — `restsIn`, `rests`, `becomes` and `becomesRef` are for the ones that land as
- * something else.
+ * Builds one movement entry. A loose thing gives the cell it sets off from; a body gives its whole
+ * span and its own lane. `becomes` is for a thing that lands as something else.
  */
-export const moves = ({ from, cells, lane, at = 0, to, dx, dy, o = null, ref = null,
-                        restsIn, rests = at, becomes = o, becomesRef = ref, ...rest }) => ({
-  handle: handleAt(anchorOf(cells ?? [from]), lane ?? depthLane(at)),
+export const moves = ({ from, cells, lane = LOOSE_LANE, to, dx, dy, o = null, ref = null, becomes = o, ...rest }) => ({
+  handle: handleAt(anchorOf(cells ?? [from]), lane),
   cells: cells ?? [from], o, ref,
   dx: dx ?? to[0] - from[0], dy: dy ?? to[1] - from[1],
-  becomes: { lane: restsIn ?? lane ?? depthLane(rests), o: becomes, ref: becomesRef },
-  ...rest,
+  becomes, ...rest,
 });
 
-export const arrives = ({ cells, lane = FLOOR, o = null, ref = null, from = null, ...rest }) => ({
+export const arrives = ({ cells, lane = LOOSE_LANE, o = null, ref = null, from = null, ...rest }) => ({
   handle: handleAt(anchorOf(cells), lane), cells, o, ref, lane, from, ...rest,
 });
 
 export const restsOn = m => { const a = anchorOf(m.cells); return [a[0] + m.dx, a[1] + m.dy]; };
 export const spanRestsOn = m => m.cells.map(([x, y]) => [x + m.dx, y + m.dy]);
 
-export const leaves = ({ cells, lane, at = 0, o = null, ref = null, ...rest }) => ({
-  handle: handleAt(anchorOf(cells), lane ?? depthLane(at)), cells, o, ref, ...rest,
+export const leaves = ({ cells, lane = LOOSE_LANE, o = null, ref = null, ...rest }) => ({
+  handle: handleAt(anchorOf(cells), lane), cells, o, ref, ...rest,
 });
 
 const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], pushes: [], impact: false, ...over });
@@ -715,9 +588,17 @@ const goneAs = (m, taken) => ({ handle: m.handle, cells: m.cells, o: m.o, ref: m
 
 const tookIt = (step, c, m) => {
   const taken = takenBy(c, m.o, 'travelled');
-  if (step && taken) step.gone.push(goneAs(m, taken));
+  if (taken) step.gone.push(goneAs(m, taken));
   return taken;
 };
+
+/** Puts down `o`, which came out of the thing at `from`, and says so in `step`. */
+function dropOutOf(s, from, at, o, site, step) {
+  const taken = drop(s, at, o, site);
+  if (!step) return;
+  step.spawned.push(arrives({ o, cells: [at], from }));
+  if (taken) step.gone.push(leaves({ o, cells: [at], ...taken }));
+}
 
 // --- tipping -------------------------------------------------------------------------------
 // Every landing goes through `tipFits` and `tipOut`, so no caller can disagree with
@@ -752,13 +633,7 @@ function tipOut(s, o, at, dx, dy, step) {
     if (step)
       step.spawned.push(arrives({ o: NONE, cells: [c], from: at, effect: 'pours' }));
     pour(target);
-  } else {
-    const { taken } = drop(s, c, [t.drops], 'tipped out');
-    if (step) {
-      step.spawned.push(arrives({ o: t.drops, cells: [c], from: at }));
-      if (taken[0]) step.gone.push(leaves({ o: t.drops, cells: [c], ...taken[0] }));
-    }
-  }
+  } else dropOutOf(s, at, c, t.drops, 'tipped out', step);
   // What a container turns into on landing lands too, and the lane it landed on gets the same
   // say over that as it had over the container.
   if (t.slides !== o && !takenBy(cell(s, ...at), t.slides, 'emptied where it landed'))
@@ -767,33 +642,10 @@ function tipOut(s, o, at, dx, dy, step) {
 
 const landsAs = o => (sheds(o) ? SLIDES[o].slides : o);
 
-/**
- * A barrow in a hold is already spoken for, and a hold that outlived the thing holding it would be a
- * link pointing at nothing.
- */
-const isScoopable = (s, x, y) => {
-  const c = cell(s, x, y);
-  return isCart(c) && isBarrow(cartKindOf(c)) && !inAHold(s, x, y)
-    && cartCells(s, c.cart).length === 1;
-};
-
-const vacateCart = c => { setChain(c, []); c.cart = undefined; c.ck = undefined; };
-const occupyCart = (c, cid, kind, ch) => { c.cart = cid; c.ck = kind; setChain(c, ch); };
-
-const isHeavyCart = (s, cid) =>
-  cartCells(s, cid).some(([x, y]) => chainOf(cell(s, x, y)).length > 0);
-
-const cargoAt = (s, x, y) => {
-  const c = cell(s, x, y);
-  return isScoopable(s, x, y) ? [carriedAs(cartKindOf(c)), ...chainOf(c)] : chainOf(c);
-};
-
-const cartCanEnter = (s, x, y, dx, dy, swallows = true) => {
+const cartCanEnter = (s, x, y, dx, dy) => {
   if (!inGrid(s, x, y)) return false;
   const c = cell(s, x, y);
-  if (isCart(c)) return swallows && isScoopable(s, x, y) && mayEnter(s, x, y, dx, dy);
-  if (c.o === PANE || (!swallows && c.o !== NONE)) return false;
-  return !c.wall && !c.exit && !isHalfOfABody(s, x, y) && mayEnter(s, x, y, dx, dy);
+  return c.o !== PANE && !c.wall && !c.exit && !isHalfOfABody(s, x, y) && mayEnter(s, x, y, dx, dy);
 };
 
 /**
@@ -806,17 +658,15 @@ function handOff(next, from, dx, dy, step) {
   for (; inGrid(next, ...p) && rollsHere(next, ...p, dx, dy);) {
     const c = cell(next, ...p);
     if (isCart(c)) {
-      const cid = c.cart, kind = cartKindOf(c);
+      const cid = c.cart;
       halted = true;
       if (shoveCart(next, cid, p, dx, dy, { struck: true }).ok) { kick = { cid, entry: [...p] }; break; }
       const back = [p[0] - dx, p[1] - dy];
       const it = inGrid(next, ...back) ? cell(next, ...back) : null;
-      if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)
-          && (!isBarrow(kind) || barrowScoops(kind, -dx, -dy))) {
-        const took = chainOf(it);
-        setChain(it, []);
-        setChain(c, took);
-        moved.push(moves({ o: took[0], from: back, to: [...p], parent: cid }));
+      if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)) {
+        c.o = it.o;
+        it.o = NONE;
+        moved.push(moves({ o: c.o, from: back, to: [...p], parent: cid }));
       } else {
         bodies.push(moves({ cells: cartCells(next, cid), lane: CART_LANE, ref: cid, dx: 0, dy: 0,
                             effect: 'rattles', blow: [dx, dy] }));
@@ -941,18 +791,17 @@ const nameMove = (step, was, cells, dx, dy) => {
 function lift(next, own) {
   const was = own.map(([x, y]) => {
     const c = cell(next, x, y);
-    return { o: c.o, hold: c.hold, pid: c.pid, cart: c.cart, ck: c.ck, grip: c.grip };
+    return { o: c.o, pid: c.pid, cart: c.cart, grip: c.grip };
   });
   for (const [x, y] of own) {
     const c = cell(next, x, y);
-    c.o = NONE; c.hold = undefined; c.pid = undefined;
-    c.cart = undefined; c.ck = undefined; c.grip = undefined;
+    c.o = NONE; c.pid = undefined; c.cart = undefined; c.grip = undefined;
   }
   return was;
 }
 
 const writeCell = (c, w) => {
-  c.o = w.o; c.hold = w.hold; c.pid = w.pid; c.cart = w.cart; c.ck = w.ck; c.grip = w.grip;
+  c.o = w.o; c.pid = w.pid; c.cart = w.cart; c.grip = w.grip;
 };
 
 /**
@@ -999,13 +848,13 @@ const onDeck = (s, p, cid) => cartAt(s, p) === cid && cell(s, ...p).o === NONE;
 
 /** `slideBody` for a load on a board. */
 function slideLoad(next, at, dx, dy, step) {
-  const c = cell(next, ...at), ch = chainOf(c), { cart, grip } = c;
+  const c = cell(next, ...at), { o, cart, grip } = c;
   const to = [at[0] + dx, at[1] + dy];
-  setChain(c, []); c.grip = undefined;
+  c.o = NONE; c.grip = undefined;
   if (onDeck(next, to, cart)) {
-    setChain(cell(next, ...to), ch);
-    ch.forEach((o, k) => step.moved.push(moves({ o, from: at, to, parent: cart, at: k })));
-  } else if (unload(next, at, to, ch, ch[0], step)) return;
+    cell(next, ...to).o = o;
+    step.moved.push(moves({ o, from: at, to, parent: cart }));
+  } else if (unload(next, at, to, o, o, step)) return;
   cell(next, ...to).grip = grip;
 }
 
@@ -1015,7 +864,7 @@ function slideBody(next, at, dx, dy, step) {
   const own = bodyCells(next, at);
   const { was, takes, swallowed } = rollBy(next, own, dx, dy, 'pulled');
   nameMove(step, was, own, dx, dy);
-  if (swallowed && step) step.gone.push(goneAs(step.moved.at(-1), takes[0]));
+  if (swallowed) step.gone.push(goneAs(step.moved.at(-1), takes[0]));
 }
 
 /** With `pushed`, the thing at `at` is a magnet that a like pole drives, not one that is drawn. */
@@ -1268,18 +1117,6 @@ const cameFrom = (steps, p) => steps.reduceRight((q, step) => {
   return q;
 }, p);
 
-function hookTow(next, cid, dx, dy) {
-  const at = cartCells(next, cid)[0];
-  if (!at) return;
-  const ahead = [at[0] + dx, at[1] + dy];
-  if (!inGrid(next, ...ahead)) return;
-  const c = cell(next, ...ahead);
-  if (!isMultiCell(c.o) || holdersOf(next, ...ahead).length) return;
-  const f = gripAxis(next, ...at);
-  if (!f) return;
-  cell(next, ...at).grip = dx * f[0] + dy * f[1];
-}
-
 /**
  * The board is re-asked rather than the shove being written a second time, so every branch that
  * handles a shove already handles this.
@@ -1290,7 +1127,7 @@ function towOrBreak(s, at, dir, dx, dy, done, opts) {
   const freed = cloneState(s);
   let cut = false;
   const cutAt = ([x, y]) => {
-    if (!isMagnet(cell(s, x, y).o) || !gripTarget(s, x, y)) return;
+    if (!gripTarget(s, x, y)) return;
     cell(freed, x, y).grip = CUT;
     cut = true;
   };
@@ -1349,9 +1186,9 @@ function openInPlace(next, at, step, clears) {
       if (!travelsInto(next, ...past, f[0], f[1])) return draw;
       const shoved = inWay.o;
       cell(next, ...draw).o = NONE;
-      const { taken } = drop(next, past, [shoved], 'shoved by a drawer');
+      const taken = drop(next, past, shoved, 'shoved by a drawer');
       step.moved.push(moves({ o: shoved, from: draw, to: past }));
-      if (taken[0]) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken[0] }));
+      if (taken) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken }));
     }
   }
   // `freePid` gives the new id. A count would weld the new piece to an old one.
@@ -1370,13 +1207,13 @@ function shutCabinet(s, own, at, shut, [px, py], dx, dy, done) {
   for (const [x, y] of own) { const c = cell(next, x, y); c.o = NONE; c.pid = undefined; }
   // Through `drop`, not straight into the cell: folding back to one cell over a grate is a cabinet
   // standing on nothing.
-  const { taken } = drop(next, at, [shut], 'cabinet shut');
+  const taken = drop(next, at, shut, 'cabinet shut');
   next.rac = { x: s.rac.x + dx, y: s.rac.y + dy };
   return done(next, PUSH, mkStep({
     moved: [moves({ cells: own, lane: BODY_LANE, o: was, ref: pid, dx: px, dy: py })],
     spawned: [arrives({ o: shut, cells: [at], from: own[0] })],
     gone: [leaves({ cells: own, lane: BODY_LANE, o: was, ref: pid }),
-           ...(taken[0] ? [leaves({ o: shut, cells: [at], ...taken[0] })] : [])],
+           ...(taken ? [leaves({ o: shut, cells: [at], ...taken })] : [])],
   }));
 }
 
@@ -1390,19 +1227,12 @@ function openCabinet(s, at, done) {
 
 function strikeBack(next, at, dx, dy, step) {
   if (!inGrid(next, ...at)) return;
-  const c = cell(next, ...at);
-  if (isCart(c) && isBarrow(cartKindOf(c)) && isHeavyCart(next, c.cart)) {
-    if (step) step.moved.push(moves({ cells: cartCells(next, c.cart), lane: CART_LANE,
-                                      ref: c.cart, dx: 0, dy: 0,
-                                      effect: 'rattles', blow: [dx, dy] }));
-    return;
-  }
-  const o = c.o;
-  if (o === PANE) { breakPane(next, at, dx, dy, step ?? mkStep()); return; }
+  const o = cell(next, ...at).o;
+  if (o === PANE) { breakPane(next, at, dx, dy, step); return; }
   if (!isCabinetClosed(o)) return;
   const f = DIRS[cabinetFace(o)];
   if (dx !== f[0] || dy !== f[1]) return;
-  openInPlace(next, at, step ?? mkStep(), false);
+  openInPlace(next, at, step, false);
 }
 
 /**
@@ -1416,11 +1246,7 @@ function strikeBack(next, at, dx, dy, step) {
  * is driving. `struck` is true when a thing that rolled into the cart shoves it, not the raccoon.
  */
 function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = false } = {}) {
-  const kind = cartKindOf(cell(s, ...entry));
-  const barrow = isBarrow(kind);
-  const heavy = isHeavyCart(s, cid);
-  const oneCell = barrow ? heavy : !skateRollsAlong(s, cid, dx);
-  const swallows = !barrow || (barrowScoops(kind, dx, dy) && !heavy);
+  const oneCell = !skateRollsAlong(s, cid, dx);
   const at = (p, k) => [p[0] + k * dx, p[1] + k * dy];
   const isOwn = (x, y) => inGrid(s, x, y) && cell(s, x, y).cart === cid;
   const files = cartCells(s, cid).filter(([x, y]) => !isOwn(x + dx, y + dy))
@@ -1432,7 +1258,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   const aheadAt = k => files.map(f => at(f[0], k + 1));
 
   const first = aheadAt(0);
-  const blame = first.filter(([x, y]) => !cartCanEnter(s, x, y, dx, dy, swallows));
+  const blame = first.filter(([x, y]) => !cartCanEnter(s, x, y, dx, dy));
   const tarred = n => files.some(f => isTar(cell(s, ...at(f[0], n))));
   if (blame.length && !tarred(0)) {
     const knocked = cloneState(s);
@@ -1441,68 +1267,59 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     if (step.spawned.length)
       return { ok: true, kind: PUSH, next: knocked,
                ...(trace && (f => ({ frames: f, steps: [step] }))([cloneState(s), knocked])) };
-    if (step.moved.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
   }
   if (!blame.length) files.forEach((f, i) => {
     const back = f[f.length - 1], out = cell(s, ...back).o;
     if (out === NONE || cell(s, ...first[i]).o === NONE) return;
     if (!tipFits(s, out, back, -dx, -dy)) blame.push(tipsInto(out, back, -dx, -dy));
   });
-  if (blame.length && !barrow) {
+  if (blame.length) {
     const next = cloneState(s);
     const step = mkStep();
     for (const f of files) {
       const tail = f[f.length - 1];
-      const out = chainOf(cell(next, ...tail));
+      const out = cell(next, ...tail).o;
       const behind = at(tail, -1);
-      if (!out.length || (behind[0] === s.rac.x && behind[1] === s.rac.y)) continue;
-      if (!isOccupiable(next, ...behind) || !tipFits(next, out[0], behind, -dx, -dy)) continue;
-      setChain(cell(next, ...tail), []);
-      unload(next, tail, behind, out, landsAs(out[0]), step);
-      tipOut(next, out[0], behind, -dx, -dy, step);
+      if (out === NONE || (behind[0] === s.rac.x && behind[1] === s.rac.y)) continue;
+      if (!isOccupiable(next, ...behind) || !tipFits(next, out, behind, -dx, -dy)) continue;
+      cell(next, ...tail).o = NONE;
+      unload(next, tail, behind, out, landsAs(out), step);
+      tipOut(next, out, behind, -dx, -dy, step);
     }
     if (step.moved.length)
       return { ok: true, kind: PUSH, next,
                ...(trace && (f => ({ frames: f, steps: [step] }))([cloneState(s), next])) };
+    return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
   }
-  if (blame.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
 
   const next = cloneState(s);
   const frames = trace ? [cloneState(s)] : null;
   const steps = trace ? [] : null;
-  const loads = files.map(f => f.map(([x, y]) => ({ ch: chainOf(cell(s, x, y)) })));
+  const loads = files.map(f => f.map(p => cell(s, ...p).o));
   const repaint = (k, from) => files.forEach((f, i) => f.forEach((p, j) => {
-    vacateCart(cell(next, ...at(p, from)));
-    occupyCart(cell(next, ...at(p, k)), cid, kind, loads[i][j].ch);
+    const was = cell(next, ...at(p, from)), now = cell(next, ...at(p, k));
+    was.o = NONE; was.cart = undefined;
+    now.o = loads[i][j]; now.cart = cid;
   }));
 
   let n = 0, lastRoll = -1, stoppedAt = null, shed = false;
-  // `held[i]` is the front slot of file i whose chain a field holds, with every slot behind it.
+  // `held[i]` is the front slot of file i whose load a field holds, with every slot behind it.
   const held = files.map(() => undefined);
   const catchLoads = under => files.forEach((f, i) => {
     for (let j = 0; j < (held[i] ?? f.length); j++) {
-      const ch = loads[i][j].ch;
-      if (ch.length && fieldTakes(next, [at(f[j], n)], [ch[0]], dx, dy, under)) { held[i] = j; return; }
+      const o = loads[i][j];
+      if (o !== NONE && fieldTakes(next, [at(f[j], n)], [o], dx, dy, under)) { held[i] = j; return; }
     }
   });
-  if (!barrow) catchLoads(cellKeys(cartCells(next, cid)));
+  catchLoads(cellKeys(cartCells(next, cid)));
   for (;;) {
     const ahead = aheadAt(n);
-    const canShed = i => {
-      const load = loads[i], out = load[load.length - 1];
-      if (!out.ch.length) return true;
-      return tipFits(next, out.ch[0], at(files[i][load.length - 1], n), -dx, -dy);
-    };
-    const mouth = swallows && (!barrow || n === 0);
+    const canShed = i => tipFits(next, loads[i].at(-1), at(files[i].at(-1), n), -dx, -dy);
     const stuck = files.some(f => isTar(cell(next, ...at(f[0], n))));
-    const clear = ahead.every(([x, y]) => cartCanEnter(next, x, y, dx, dy, mouth)) && !stuck;
-    const incoming = clear ? ahead.map(([x, y]) => cargoAt(next, x, y)) : ahead.map(() => []);
-    // Which of them were CARTS before they were cargo. The board holds a cart there, so the
-    // entry that takes one aboard has to name the cart lane rather than an occupant lane that
-    // nothing answers to yet.
-    const wasCart = ahead.map(([x, y]) => (clear && isScoopable(next, x, y) ? cell(next, x, y).cart : undefined));
-    const rolling = clear && files.every((f, i) => !(incoming[i].length || held[i] !== undefined) || canShed(i));
-    const taken = rolling ? incoming : ahead.map(() => []);
+    const clear = ahead.every(([x, y]) => cartCanEnter(next, x, y, dx, dy)) && !stuck;
+    const incoming = ahead.map(p => (clear ? cell(next, ...p).o : NONE));
+    const rolling = clear && files.every((f, i) => (incoming[i] === NONE && held[i] === undefined) || canShed(i));
+    const taken = rolling ? incoming : ahead.map(() => NONE);
     const end = rolling ? n + 1 : n;              // where the cart stands once this step is over
     const step = trace ? mkStep(rolling
       ? { moved: [moves({ cells: cartCells(s, cid).map(p => at(p, n)), lane: CART_LANE,
@@ -1511,39 +1328,28 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     const spill = [];
 
     files.forEach((f, i) => {
-      if (rolling && !taken[i].length && held[i] === undefined) return;
-      if (!rolling && isBarrow(kind)) return;
+      if (rolling && taken[i] === NONE && held[i] === undefined) return;
       const load = loads[i], depth = load.length, out = load[depth - 1];
       const behind = at(f[depth - 1], end - 1);
-      if (!rolling && out.ch.length
-          && (!isOccupiable(next, ...behind) || !tipFits(next, out.ch[0], behind, -dx, -dy))) return;
+      if (!rolling && out !== NONE
+          && (!isOccupiable(next, ...behind) || !tipFits(next, out, behind, -dx, -dy))) return;
 
-      const from = rolling && !taken[i].length ? held[i] : 0;
+      const from = rolling && taken[i] === NONE ? held[i] : 0;
       for (let j = depth - 1; j > from; j--) {
-        const it = load[j] = load[j - 1];
-        if (step) it.ch.forEach((o, k) => step.moved.push(
-          moves({ o, from: at(f[j - 1], n), to: at(f[j], end), parent: cid, at: k })));
+        const o = load[j] = load[j - 1];
+        if (step && o !== NONE) step.moved.push(moves({ o, from: at(f[j - 1], n), to: at(f[j], end), parent: cid }));
       }
-      load[from] = { ch: taken[i] };
+      load[from] = taken[i];
       if (held[i] !== undefined) held[i] = held[i] + 1 < depth ? held[i] + 1 : undefined;
-      if (step && taken[i].length) {
-        step.moved.push(wasCart[i] !== undefined
-          ? moves({ cells: [ahead[i]], lane: CART_LANE, ref: wasCart[i],
-                    from: ahead[i], to: at(f[0], end), parent: cid,
-                    restsIn: FLOOR, becomes: taken[i][0], becomesRef: null })
-          : moves({ o: taken[i][0], from: ahead[i], to: at(f[0], end), parent: cid }));
-        for (let k = 1; k < taken[i].length; k++)
-          step.moved.push(moves({ o: taken[i][k], from: ahead[i], to: at(f[0], end), parent: cid,
-                                  at: wasCart[i] !== undefined ? k - 1 : k, rests: k }));
-      }
-      if (out.ch.length) {
+      if (step && taken[i] !== NONE)
+        step.moved.push(moves({ o: taken[i], from: ahead[i], to: at(f[0], end), parent: cid }));
+      if (out !== NONE) {
         if (step) {
-          const m = moves({ o: out.ch[0], from: at(f[depth - 1], n), to: behind, parent: null,
-                            becomes: landsAs(out.ch[0]) });
+          const m = moves({ o: out, from: at(f[depth - 1], n), to: behind, parent: null, becomes: landsAs(out) });
           step.moved.push(m);
           tookIt(step, cell(next, ...behind), m);
         }
-        spill.push([behind, out.ch]);
+        spill.push([behind, out]);
       }
     });
 
@@ -1554,22 +1360,18 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     }
     n = end;
     shed ||= spill.length > 0;
-    for (const [[x, y], ch] of spill) {
-      const m = step && step.moved.find(e =>
-        e.o === ch[0] && restsOn(e)[0] === x && restsOn(e)[1] === y);
-      land(next, [x, y], ch, step, m);
-      tipOut(next, ch[0], [x, y], -dx, -dy, step);
+    for (const [p, o] of spill) {
+      drop(next, p, o);
+      tipOut(next, o, p, -dx, -dy, step);
     }
     if (trace && (rolling || step.moved.length)) {
       frames.push(cloneState(next)); steps.push(step);
       if (rolling) lastRoll = steps.length - 1;
     }
     if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
-    const aboard = cartCells(next, cid), under = cellKeys(aboard);
-    if (barrow && fieldTakes(next, aboard, aboard.map(q => metalOf(cell(next, ...q))), dx, dy, under)) break;
-    catchLoads(under);
+    catchLoads(cellKeys(cartCells(next, cid)));
     const slick = files.some(f => isGrease(cell(next, ...at(f[0], n))));
-    if (!slick && (oneCell || (barrow && taken.some(ch => ch.length)))) break;
+    if (oneCell && !slick) break;
   }
   if (trace && lastRoll >= 0) steps[lastRoll].impact = true;
 
@@ -1578,7 +1380,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   if (n === 0 && !shed && !blow.spawned.length)
     return stoppedAt ? { ok: false, reason: reasonFor(s, stoppedAt, 'canRoom'), blame: stoppedAt }
       : { ok: false, reason: 'tar', blame: files.map(f => f[0]) };
-  if (trace && (blow.moved.length || blow.spawned.length)) {
+  if (trace && blow.spawned.length) {
     frames.push(cloneState(next)); steps.push(blow);
   }
 
@@ -1668,57 +1470,8 @@ function decide(s, dir, opts) {
 function pushCart(ctx) {
   const { s, dir, dx, dy, tx, ty, target, opts, done } = ctx;
   if (!isCart(target)) return null;
-  const kind = cartKindOf(target);
-  if (isBarrow(kind) && !barrowRollsAlong(kind, dx)) return barrowSideways(ctx);
   if (inAHold(s, tx, ty)) return towOrBreak(s, [tx, ty], dir, dx, dy, done, opts);
-  const hooked = isBarrow(kind) ? barrowHook(ctx) : null;
-  if (hooked) return hooked;
-  const res = shoveCart(s, target.cart, [tx, ty], dx, dy, { trace: opts.trace === true });
-  if (res.ok && isBarrow(kind)) {
-    hookTow(res.next, target.cart, dx, dy);
-    if (res.frames) hookTow(res.frames.at(-1), target.cart, dx, dy);
-  }
-  return res;
-}
-
-function barrowSideways({ s, dx, dy, tx, ty, target, done }) {
-  const kind = cartKindOf(target);
-  const to = [tx + dx, ty + dy], out = [to[0] + dx, to[1] + dy];
-  const load = chainOf(target);
-  if (!travelsInto(s, ...to, dx, dy)) return stoppedBy(s, [to], dx, dy, done);
-  if (load.length && !travelsInto(s, ...out, dx, dy))
-    return { ok: false, reason: reasonFor(s, [out], 'canRoom'), blame: [out] };
-  if (load.length && !tipFits(s, load[0], out, dx, dy))
-    return { ok: false, reason: reasonFor(s, [tipsInto(load[0], out, dx, dy)], 'canRoom'),
-             blame: [tipsInto(load[0], out, dx, dy)] };
-  const next = cloneState(s);
-  const step = mkStep();
-  cell(next, tx, ty).grip = undefined;
-  cell(next, tx, ty).cart = undefined; cell(next, tx, ty).ck = undefined;
-  setChain(cell(next, tx, ty), []);
-  const landed = cell(next, ...to);
-  landed.cart = target.cart; landed.ck = kind; setChain(landed, []);
-  // Named in the CART lane: an occupant entry on this cell would name a sprite of code NONE,
-  // which the stage does not hold and cannot animate.
-  step.moved.push(moves({ cells: cartCells(s, target.cart), lane: CART_LANE,
-                          ref: target.cart, dx, dy }));
-  if (load.length) {
-    unload(next, [tx, ty], out, load, landsAs(load[0]), step);
-    tipOut(next, load[0], out, dx, dy, step);
-  }
-  stepIn(s, next, tx, ty);
-  return done(next, PUSH, step);
-}
-
-function barrowHook({ s, dx, dy, tx, ty, done }) {
-  const ahead = [tx + dx, ty + dy];
-  if (!inGrid(s, ...ahead) || !isMultiCell(cell(s, ...ahead).o) || holdersOf(s, ...ahead).length)
-    return null;
-  const next = cloneState(s);
-  const f = gripAxis(next, tx, ty);
-  if (!f) return null;
-  cell(next, tx, ty).grip = dx * f[0] + dy * f[1];
-  return done(next, PUSH, mkStep());
+  return shoveCart(s, target.cart, [tx, ty], dx, dy, { trace: opts.trace === true });
 }
 
 // The next board shares `cells` with the board it came from. That is sound only because each
@@ -1890,7 +1643,7 @@ function pushRollers(ctx) {
   let shedTaken = null;
   if (shedAt) {
     cell(next, ...to(rear, 0)).o = WHEELIE_EMPTY;
-    shedTaken = drop(next, shedAt, [BAG], 'shed behind a bin').taken[0];
+    shedTaken = drop(next, shedAt, BAG, 'shed behind a bin');
   }
 
   const first = opts.trace && mkStep({
@@ -1957,7 +1710,7 @@ function pushBroom(ctx) {
     const what = was[i].o;
     const cost = takenBy(cell(next, ...to), what, 'swept');
     if (cost) {
-      drop(next, to, [what], 'swept');
+      drop(next, to, what, 'swept');
       step.moved.push(moves({ o: what, from, to }));
       step.gone.push(leaves({ o: what, cells: [from], ...cost }));
       continue;
@@ -1987,7 +1740,7 @@ function pushBroom(ctx) {
     tipOut(next, headWas, headTo, dx, dy, step);
     // The head's sprite is already drawn, so its landing kind goes on its movement entry.
     // Without it the sprite keeps its old kind.
-    if (headMoved) headMoved.becomes.o = landsAs(headWas);
+    if (headMoved) headMoved.becomes = landsAs(headWas);
   }
   const broken = landings.filter((to, i) => off[i] > 1 && isPaneAt(next, to));
   return handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
@@ -2036,16 +1789,12 @@ function pushSlide(ctx) {
   if (tips && pours) {
     step.spawned.push(arrives({ o: NONE, cells: [c2], from: [tx, ty], effect: 'pours' }));
     pour(cell(next, c2[0], c2[1]));
-  } else if (tips) {
-    const { taken } = drop(next, c2, [drops], 'tipped');
-    step.spawned.push(arrives({ o: drops, cells: [c2], from: [tx, ty] }));
-    if (taken[0]) step.gone.push(leaves({ o: drops, cells: [c2], ...taken[0] }));
-  }
+  } else if (tips) dropOutOf(next, [tx, ty], c2, drops, 'tipped', step);
   if (shove) applyIntoCart(s, next, into, shove, lands, step);
-  else if (SLIDES[o].soaks) { soak(cell(next, ...at)); drop(next, at, [lands]); }
+  else if (SLIDES[o].soaks) { soak(cell(next, ...at)); drop(next, at, lands); }
   else if (SLIDES[o].covers && cover(cell(next, ...at)))
     step.gone.push(leaves({ o, cells: [[tx, ty]], effect: 'covers' }));
-  else drop(next, at, [lands]);
+  else drop(next, at, lands);
 
   const grip = cell(next, tx, ty).grip;
   cell(next, tx, ty).o = NONE;
@@ -2076,14 +1825,14 @@ export function applyAction(s, { dir, kind }) {
 export const BAGS_IN = { [BAG]: 1, [CAN_FULL]: 1, [WHEELIE]: 1, [BIN]: 1 };
 export function bagsLeft(s) {
   let k = 0;
-  for (const o of deepCells(s)) k += BAGS_IN[o] ?? 0;
+  for (const row of s.cells) for (const c of row) k += BAGS_IN[c.o] ?? 0;
   return k;
 }
 
 export function trashHeld(s) {
   let k = 0;
   for (const row of s.cells) for (const c of row)
-    if (isCart(c)) for (const o of chainOf(c)) if (o === TRASH) k++;
+    if (isCart(c) && c.o === TRASH) k++;
   return k;
 }
 
@@ -2098,9 +1847,6 @@ const SEP = '#';                        // below 65, which is the floor every la
  *
  * Piece ids are labelled by first appearance in raster order, so the key does not depend on which
  * ids are in play. The codes do not say which cells form one piece.
- *
- * A cart's kind is folded into its label, because two carts of different kinds that swap positions
- * would otherwise share a key.
  *
  * Packed one character per cell and offset off 'A' rather than joined as decimals, which turn
  * ambiguous at two digits — `1,0,10` and `10,1,0` both render as "1010".
@@ -2119,7 +1865,7 @@ const SEP = '#';                        // below 65, which is the floor every la
 // only the fields it uses, so a board holds cells of many shapes, and reading a field a cell
 // does not have is the slow path.
 export const stateKey = s => {
-  let kinds = '', pids = '', carts = '', links = '', holds = '';
+  let kinds = '', pids = '', carts = '', links = '';
   let pidLabels = null, cartLabels = null;
   for (let y = 0; y < s.rows; y++) {
     if (y) kinds += '/';
@@ -2147,22 +1893,12 @@ export const stateKey = s => {
       if (cart !== undefined) {
         cartLabels ??= new Map();
         if (!cartLabels.has(cart)) cartLabels.set(cart, cartLabels.size);
-        carts += String.fromCharCode(65 + cartLabels.get(cart) * CART_KINDS + cartKindOf(c));
+        carts += String.fromCharCode(65 + cartLabels.get(cart));
       }
       // What is hooked to what is board state: the same pieces in the same cells, one pair
       // linked and one pair not, are two different boards.
-      if (grip !== undefined && grip !== CUT) links += String.fromCharCode(78 + grip);
-      // What a carried barrow is holding, and what THAT is holding. Variable length, so each
-      // one is written with its own count — the cells it belongs to are the ones the kinds lane
-      // already says hold a carried barrow, in this same order, and every one of them writes a
-      // count even when it is nothing. Two boards differing only in what is stowed out of sight
-      // are two boards, and without this the solver would take the second for the first.
-      if (isCarriedBarrow(o)) {
-        const h = c.hold ?? [];
-        holds += String.fromCharCode(65 + h.length);
-        for (const o of h) holds += String.fromCharCode(65 + o);
-      }
+      if (grip !== undefined && grip !== CUT) links += String.fromCharCode(65 + grip);
     }
   }
-  return `${kinds}${SEP}${pids}${SEP}${carts}${SEP}${links}${SEP}${holds}${SEP}${s.rac.x},${s.rac.y}`;
+  return `${kinds}${SEP}${pids}${SEP}${carts}${SEP}${links}${SEP}${s.rac.x},${s.rac.y}`;
 };

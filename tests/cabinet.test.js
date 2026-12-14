@@ -121,13 +121,6 @@ test('a cart pushed onto a shut cabinet takes it aboard', () => {
   assert.ok(isCart(cell(r.next, at, 1)), 'and it is riding in the cart rather than standing');
 });
 
-test('a cart that rolls up against its back knocks it open and stops there', () => {
-  const s = S(['-@o-----m-E', '-----------'], null, ['----r------', '-----------']);
-  const r = explain(s, 'r');
-  assert.ok(r.ok, `refused: ${r.reason}`);
-  assert.equal(toGrid(r.next)[0].slice(8), 'JJE', 'struck by a knocked cart, it opened');
-});
-
 test('a skateboard set rolling into its back takes it aboard, as a shoved one does', () => {
   const r = explain(S(['-@o-----m-E', '-----------'], null, ['----PP-----', '-----------']), 'r');
   assert.equal(toGrid(r.next)[0], '--@o----m-E');

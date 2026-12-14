@@ -40,16 +40,16 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   // The clip draws what the container shed as well, so that sprite waits under it.
   function noteDump(step, frames) {
     for (const m of step.moved) {
-      if (m.o === m.becomes.o) continue;
+      if (m.o === m.becomes) continue;
       const out = shedOf(step, m);
       if (!out) continue;
-      const row = art.shedFor(m.becomes.o, out);
+      const row = art.shedFor(m.becomes, out);
       const [x, y] = restsOn(m), [bx, by] = out.cells[0];
-      const container = sprites().find(sp => sp.kind === m.becomes.o && sp.tx === x && sp.ty === y);
+      const container = sprites().find(sp => sp.kind === m.becomes && sp.tx === x && sp.ty === y);
       const shed = sprites().find(sp => sp.kind === row.sheds && sp.tx === bx && sp.ty === by
         && !sp.dying && (row.spentAtLanding || !sp.spent || sp.falls));
       const clip = container && shed
-        && art.dump(m.becomes.o, { container, shed, from: m.cells[0], to: [x, y], shedTo: [bx, by], moveFrames: frames, down: !!shed.falls });
+        && art.dump(m.becomes, { container, shed, from: m.cells[0], to: [x, y], shedTo: [bx, by], moveFrames: frames, down: !!shed.falls });
       if (clip) dumps.push({ container, shed, at: [x, y], shedTo: [bx, by], t0: clock(), ...clip });
     }
   }
@@ -70,7 +70,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
 
   function noteFloat(step, after, frames) {
     for (const m of step.moved) {
-      if (m.o !== m.becomes.o) continue;
+      if (m.o !== m.becomes) continue;
       const [x, y] = restsOn(m), c = cell(after, x, y);
       if (!c.water || c.bridge) continue;
       const thing = sprites().find(sp => sp.kind === m.o && sp.tx === x && sp.ty === y);

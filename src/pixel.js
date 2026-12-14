@@ -16,7 +16,6 @@ import { meets } from './art/solid.js';
 import { wake, wakeEnd } from './art/wake.js';
 import { SKATEBOARD } from './art/skateboard.js';
 import { door } from './art/door.js';
-import { BARROW } from './art/barrow.js';
 import { SPONGE, spongeAt } from './art/sponge.js';
 import { CARDBOARD } from './art/cardboard.js';
 import { SOAKED_LOOK, soakedSponge, soakedCardboard, drained } from './art/soaked.js';
@@ -319,7 +318,6 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     chair(x, y) { upright('chair', CHAIR, x, y); },
     broom(x, y) { upright('broom', BROOM, x, y); },
     magnet(x, y, face, left) { upright('magnet', MAGNET[left][face], x, y); },
-    barrow(x, y, face) { upright('barrow', BARROW[face], x, y); },
     /** `out` is how far the drawer is out: 0 shut, 1 fully out. */
     cabinet(x, y, face, out) {
       const s = drawerSprite(face, out), up = s.raised?.at;

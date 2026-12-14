@@ -31,7 +31,7 @@ import { toState, toGrid, toWater, toCart } from '../src/format.js';
 import { analyze, TooManyStates } from '../src/solver.js';
 import { MAX_STATES } from './metrics.mjs';
 import { stageFrom, applyStep, settle, timeline, census, spriteHandle, face, decorAfter } from '../src/stage.js';
-import { handlesOf, handleAt, anchorOf, spanOf, RAC_LANE } from '../src/handles.js';
+import { handlesOf, handleAt, laneOf, anchorOf, spanOf, RAC_LANE } from '../src/handles.js';
 import { unnamedOver } from '../src/audit.js';
 import { root } from './packs.mjs';
 import { defaultWorkers, run as runPool, serve } from './pool.mjs';
@@ -60,27 +60,14 @@ const BODY_AXIS = { J: 'h', D: 'v', I: 'h', A: 'v' };
  * The wheeled pieces. A cart is not a grid glyph. A cart cell holds its CARGO in the grid, so only
  * the `:cart` mask says which cells are carts. A matrix built from grid glyphs alone could not put
  * one on the board.
- *
- * `cargo` is what is riding in it, written in the grid cell underneath; `hold` is what THAT is
- * holding, which no grid cell can say.
  */
 export const CARTS = {
   cart: { mask: 'PP' },
-  barrowU: { mask: 'u' }, barrowD: { mask: 'd' },
-  barrowL: { mask: 'l' }, barrowR: { mask: 'r' },
-  barrowFull: { mask: 'r', cargo: 'C' },
-  barrowStacked: { mask: 'r', cargo: '>', hold: 'C' },
-  barrowStackedU: { mask: 'r', cargo: '^', hold: 'C' },
-  barrowStackedD: { mask: 'r', cargo: 'v', hold: 'C' },
-  barrowStackedL: { mask: 'r', cargo: '<', hold: 'C' },
 };
 
 /** What the matrix stages only as the thing met, never as the thing shoved. */
 export const MET = { trash: 'x', cabinetOpenL: 'I' };
 const isCart = g => typeof g === 'object' && g !== null;
-// The cart mask is its own alphabet, so its second-of-a-kind letters are their own map. Put
-// them in with the grid's and `isBody` starts reading `m` — a filing cabinet — as half a couch.
-const SECOND_CART = { P: 'Q', u: 'v', d: 'e', l: 'm', r: 's' };
 
 /** Every lane the `:water` mask carries. `-` is the control: the same case on bare floor. */
 export const LANES = {
@@ -117,7 +104,7 @@ function unresolvedSprites(stage, state, roll = handlesOf(state)) {
 // off the cells and offsets the entry declares, so the two ends of a move are two statements
 // rather than one restated.
 const shift = ([x, y], e) => [x + e.dx, y + e.dy];
-const movedTo = m => handleAt(restsOn(m), m.becomes.lane);
+const movedTo = m => handleAt(restsOn(m), laneOf(m.handle));
 
 const named = (roll, e) => {
   const d = roll.get(e.handle);
@@ -280,12 +267,10 @@ export function meeting(room, at, dir = 'r') {
       [...row].map((ch, x) => (holes.includes(`${x},${y}`) ? '-' : ch)).join('')),
     ...(room.water && { water: room.water.map((row, y) =>
       [...row].map((ch, x) => (holes.includes(`${x},${y}`) ? '-' : ch)).join('')) }),
-    // A cart lives in its own mask and what it is holding lives in a third block, so taking the
-    // thing under test off the board means taking it off all three. Leave the mask and the room
-    // has a cart cell with nothing in it; leave the hold and it names a cell that is now floor.
+    // A cart lives in its own mask, so taking the thing under test off the board means taking it
+    // off both. Leave the mask and the room has a cart cell with nothing in it.
     ...(room.cart && { cart: room.cart.map((row, y) =>
       [...row].map((ch, x) => (holes.includes(`${x},${y}`) ? '-' : ch)).join('')) }),
-    ...(room.hold && { hold: room.hold.filter(h => !holes.includes(h.split(' ')[0])) }),
   };
   let b;
   try { b = explain(toState({ ...bare, id: 'm' }), dir); }
@@ -366,7 +351,7 @@ export function reachable(s0, cap = 4000) {
       return label.get(k);
     };
     return JSON.stringify([st.cells.map(r => r.map(c =>
-      [c.o, c.hold ?? null, tag(c.pid, 'p'), tag(c.cart, 'c'), c.ck ?? -1, tag(c.grip, 'g'),
+      [c.o, tag(c.pid, 'p'), tag(c.cart, 'c'), tag(c.grip, 'g'),
        c.water, c.bridge, c.ter ?? 0])), st.rac]);
   };
   seen.set(key(s0), s0);
@@ -406,7 +391,6 @@ export function corridor({ left, right = null, lane = '-', beyond = '-', under =
   const grid = Array.from({ length: H }, () => Array.from({ length: W }, () => '-'));
   const water = Array.from({ length: H }, () => Array.from({ length: W }, () => '-'));
   const cart = Array.from({ length: H }, () => Array.from({ length: W }, () => '-'));
-  const hold = [];
   for (let x = 0; x < W; x++) { grid[0][x] = '#'; grid[H - 1][x] = '#'; }
   for (let y = 0; y < H; y++) { grid[y][0] = '#'; grid[y][W - 1] = '#'; }
   grid[ROW][1] = '@';
@@ -419,8 +403,6 @@ export function corridor({ left, right = null, lane = '-', beyond = '-', under =
       const cells = [...glyph.mask].map((ch, i) => (vertical ? [x, ROW - i] : [x + i, ROW]));
       if (cells.some(([cx, cy]) => cx > W - 3 || cy < 1)) return null;
       cells.forEach(([cx, cy], i) => { cart[cy][cx] = glyph.mask[i]; });
-      if (glyph.cargo) grid[ROW][x] = glyph.cargo;
-      if (glyph.hold) hold.push(`${x},${ROW} ${glyph.hold}`);
       return cells;
     }
     if (!isBody(glyph)) { grid[ROW][x] = glyph; return [[x, ROW]]; }
@@ -442,7 +424,7 @@ export function corridor({ left, right = null, lane = '-', beyond = '-', under =
 
   let at = [[front, ROW]];
   if (right !== null) {
-    const theirs = put(clashes(left, right) ? secondOf(right) : right, front);
+    const theirs = put(left === right ? secondOf(right) : right, front);
     if (!theirs) return null;
     at = theirs;
   }
@@ -459,21 +441,12 @@ export function corridor({ left, right = null, lane = '-', beyond = '-', under =
   const room = { id: 'm', grid: grid.map(r => r.join('')) };
   if (water.some(r => r.some(c => c !== '-'))) room.water = water.map(r => r.join(''));
   if (cart.some(r => r.some(c => c !== '-'))) room.cart = cart.map(r => r.join(''));
-  if (hold.length) room.hold = hold;
   return { room, at };
 }
 
-/** Whether these two would be written with the same letters. Two carts differing only in what
- *  they are carrying share a mask glyph, so identity is not the question — the letters are. */
-const clashes = (a, b) => (isCart(a) && isCart(b)
-  ? [...a.mask].some(ch => b.mask.includes(ch))
-  : a === b);
-
 /** The same piece again, spelled apart from the first — a second of a kind standing flush would
  *  otherwise read as one illegal blob, in the cart mask exactly as in the grid. */
-const secondOf = g => (isCart(g)
-  ? { ...g, mask: [...g.mask].map(ch => SECOND_CART[ch] ?? ch).join('') }
-  : SECOND[g] ?? g);
+const secondOf = g => (isCart(g) ? { ...g, mask: 'QQ' } : SECOND[g] ?? g);
 
 export function* cases({ fourth = false, fifth = false } = {}) {
   const all = { ...PIECES, ...BODIES, ...CARTS }, met = { ...all, ...MET };
@@ -484,7 +457,7 @@ export function* cases({ fourth = false, fifth = false } = {}) {
       yield* made(`${pn}-on-${ln}`, `${pn} shoved onto ${ln}`, corridor({ left: pg, lane: lg }));
     for (const [qn, qg] of Object.entries(met))
       yield* made(`${pn}-into-${qn}`, `${pn} shoved into ${qn}`, corridor({ left: pg, right: qg }));
-    if (Object.values(BODIES).includes(pg) || (isCart(pg) && pg.mask.length > 1))
+    if (Object.values(BODIES).includes(pg) || isCart(pg))
       for (const [qn, qg] of Object.entries(met))
         yield* made(`${pn}-broadside-into-${qn}`, `${pn} lying across, shoved into ${qn}`,
             corridor({ left: pg, right: qg, vertical: true }));
@@ -572,7 +545,6 @@ export async function pack(rows, { workers = defaultWorkers(), maxStates = MAX_S
              ':grid', ...r.room.grid, ':end');
     if (r.room.water) out.push(':water', ...r.room.water, ':end');
     if (r.room.cart) out.push(':cart', ...r.room.cart, ':end');
-    if (r.room.hold) out.push(':hold', ...r.room.hold, ':end');
     out.push('');
   });
   return { text: out.join('\n') + '\n', unbuildable: rows.length - built.length, unfinishable, over };

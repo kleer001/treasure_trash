@@ -12,7 +12,7 @@ export const SETS = [
   spread([['sponge', (S, x, y) => S.sponge(x, y)], ['cardboard', (S, x, y) => S.cardboard(x, y)], ['pane', (S, x, y) => S.pane(x, y)],
     ['chair', (S, x, y) => S.chair(x, y)], ['broom', (S, x, y) => S.broom(x, y)], ['tyreH', (S, x, y) => S.tyre(x, y, true)],
     ['tyreV', (S, x, y) => S.tyre(x, y, false)]]),
-  spread(['magnet', 'cabinet', 'barrow'].flatMap(k => FACES.map(f => [k, (S, x, y) => S[k](x, y, f)]))),
+  spread(['magnet', 'cabinet'].flatMap(k => FACES.map(f => [k, (S, x, y) => S[k](x, y, f)]))),
   [['drawer', S => S.cabinet(2, 2, 'r', true)], ['drawer', S => S.cabinet(7, 2, 'l', true)], ['drawer', S => S.cabinet(7, 5, 'd', true)],
     ['drawer', S => S.cabinet(2, 6, 'u', true)]],
   [['couch', S => S.furniture([[2, 2], [3, 2]])], ['couchUp', S => S.furniture([[7, 2], [7, 3]])], ['bicycle', S => S.bicycle([[2, 5], [3, 5]])],

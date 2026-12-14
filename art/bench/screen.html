@@ -48,12 +48,12 @@
 <p class="muted" id="dims"></p>
 <p class="bad" id="fault"></p>
 <div class="wtune" id="wtune" hidden></div>
-<p class="muted">Placeholders: the exit, a couch standing up and down the picture, a barrow,
+<p class="muted">Placeholders: the exit, a couch standing up and down the picture,
 and any piece without art (drawn as its occupant code). The fonts are Google Fonts stand-ins, drawn at 8 px with every
 pixel either on or off.</p>
 <script type="module">
 import { parseLevelPack, toState } from '../../src/format.js';
-import { cell, isCart, cartKindOf, SKATE, BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY,
+import { cell, isCart, BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY,
   JUG, JUG_EMPTY, FURNITURE } from '../../src/rules.js';
 import { cellSeed } from '../../src/stage.js';
 import { createTrash, pileLayout, drawPile } from '../../src/art/pile.js';
@@ -177,12 +177,11 @@ function drawRoom(ctx, s, seed, away) {
 
   const carts = new Map(), pieces = new Map(), stand = [];
   each((c, x, y) => {
-    if (isCart(c)) carts.set(c.cart, [...(carts.get(c.cart) ?? []), [x, y, cartKindOf(c)]]);
+    if (isCart(c)) carts.set(c.cart, [...(carts.get(c.cart) ?? []), [x, y]]);
     if (c.o === FURNITURE) pieces.set(c.pid, [...(pieces.get(c.pid) ?? []), [x, y]]);
   });
   for (const cells of carts.values()) {
     const x0 = Math.min(...cells.map(q => q[0])), y0 = Math.min(...cells.map(q => q[1]));
-    if (cells[0][2] !== SKATE) { placeholder(ctx, x0 * C, y0 * C, C, C, 'cart'); continue; }
     put(ctx, deck(cells.every(q => q[1] === y0) ? 'x' : 'y', 'tilt'), x0 * C, y0 * C);
   }
   for (const cells of pieces.values()) {

@@ -2,11 +2,9 @@
 // Text in, data out; data in, byte-identical text out. See FORMATS.md for the spec.
 
 import {
-  SKATE, BARROW_U, BARROW_D, BARROW_L, BARROW_R,
   NONE, BAG, CAN_FULL, CAN_EMPTY, TRASH, BIN, BIN_EMPTY, WHEELIE, WHEELIE_EMPTY, JUG,
   JUG_EMPTY, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
-  BAR_U, BAR_D, BAR_L, BAR_R, isCarriedBarrow, cartKindOf,
   MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R,
   GREASE, TAR, GLASS, COVERED,
   FURNITURE, DIRS, MOVE, PUSH, TEAR, isMultiCell, settleAtRest,
@@ -50,8 +48,6 @@ const READ = {
   // The magnet, by the way its field points, then the same for the one with its poles swapped.
   'f': { o: MAG_U }, 'l': { o: MAG_D }, 'p': { o: MAG_L }, 'q': { o: MAG_R },
   '1': { o: MAGN_U }, '2': { o: MAGN_D }, '3': { o: MAGN_L }, '4': { o: MAGN_R },
-  // A barrow riding in something, still facing the way it faces. Only ever found in a cart cell.
-  '^': { o: BAR_U }, 'v': { o: BAR_D }, '<': { o: BAR_L }, '>': { o: BAR_R },
   'E': { exit: true },
   // Furniture glyphs name a PIECE, not a kind of thing: a 4-connected blob of one letter is
   // one couch, so two flush couches need two letters. Hence a pool — see FURN_POOL.
@@ -114,18 +110,6 @@ export const MULTI_POOLS = [
 // cell", "cart holding a can" and "cart Q holding trash" at once. Same blob rule, own pool.
 const SKATE_POOL = [...'PQR'];
 
-// A barrow's facing is in the glyph because nothing else carries it.
-const CART_KINDS_IN_MASK = [
-  { glyphs: [...'PQR'], ck: SKATE, size: 2, word: 'two', what: 'skateboard' },
-  // A barrow faces the way its tub points, and the mask says so outright: the direction it
-  // faces, and the NEXT LETTER ALONG for a second one facing the same way. Not its capital,
-  // which would want `R` — and `R` is a two-cell skateboard, which the reader would match first.
-  { glyphs: [...'uvw'], ck: BARROW_U, size: 1, word: 'one', what: 'barrow (facing up)' },
-  { glyphs: [...'def'], ck: BARROW_D, size: 1, word: 'one', what: 'barrow (facing down)' },
-  { glyphs: [...'lmn'], ck: BARROW_L, size: 1, word: 'one', what: 'barrow (facing left)' },
-  { glyphs: [...'rst'], ck: BARROW_R, size: 1, word: 'one', what: 'barrow (facing right)' },
-];
-
 export const LEGEND = [
   '# wall', '- floor', '@ raccoon', '$ bag', 'C full can', 'c empty can',
   'x spilled trash', 'E exit', '+ raccoon on exit',
@@ -139,11 +123,6 @@ export const LEGEND = [
   `${FURN_POOL.join('/')} furniture — one letter per piece, a touching same-letter blob is one couch`,
   'terrain lives in its own :water block — ~ open canal, = filled in (floor), - dry',
   `skateboards live in their own :cart block — ${SKATE_POOL.join('/')}, two cells each, cargo reads from :grid`,
-  'barrows live there too, one cell each — u/d/l/r face up/down/left/right, and the next '
-    + 'letters along are further barrows facing the same way',
-  '^/v/</> a barrow being carried, in the grid rather than the cart block — it keeps its facing '
-    + 'while it rides, and a shove that sets it down makes it a cart again',
-  ':hold says what a carried barrow has inside it — "x,y glyphs", outermost first',
 ];
 
 /**
@@ -172,25 +151,27 @@ function labelBlobs(cells, glyphs, id, field, what, wrongSize, first = 0) {
   return next;
 }
 
-/** Letters for the multi-cell pieces, each kind drawn from its own pool. Handed out in raster
- *  order of a piece's first cell, so a board's lettering is canonical and round-trips. */
-function pieceLetters(s) {
+/** A letter for each thing that the board gives an id to, from the pool that `specOf(cell)` names.
+ *  Handed out in raster order of a thing's first cell, so a board's lettering is canonical and
+ *  round-trips. */
+function lettersBy(s, id, specOf) {
   const letters = new Map(), used = new Map();
   for (const row of s.cells) for (const c of row) {
-    if (c.pid === undefined || letters.has(c.pid)) continue;
-    const spec = MULTI_POOLS.find(m => m.o === c.o);
-    if (!spec) throw new Error(`occupant ${c.o} carries a piece id but has no glyph pool`);
-    const n = used.get(spec.o) ?? 0;
-    if (n >= spec.pool.length)
-      throw new Error(`more than ${spec.pool.length} ${spec.what} pieces: the glyph pool is ${spec.pool.join('')}`);
-    letters.set(c.pid, spec.pool[n]);
-    used.set(spec.o, n + 1);
+    if (c[id] === undefined || letters.has(c[id])) continue;
+    const { pool, what } = specOf(c), n = used.get(pool) ?? 0;
+    if (n >= pool.length) throw new Error(`more than ${pool.length} of ${what}: the glyph pool is ${pool.join('')}`);
+    letters.set(c[id], pool[n]);
+    used.set(pool, n + 1);
   }
   return letters;
 }
 
-// One occupant code, one character. Out here rather than inside `glyphFor` because `:hold`
-// writes bare codes with no cell around them, and two tables would drift.
+const pieceLetters = s => lettersBy(s, 'pid', c => {
+  const spec = MULTI_POOLS.find(m => m.o === c.o);
+  if (!spec) throw new Error(`occupant ${c.o} carries a piece id but has no glyph pool`);
+  return spec;
+});
+
 const WRITE = { [NONE]: '-', [BAG]: '$', [CAN_FULL]: 'C', [CAN_EMPTY]: 'c', [TRASH]: 'x',
                 [WHEELIE]: 'W', [WHEELIE_EMPTY]: 'w', [BIN]: 'B', [BIN_EMPTY]: 'b',
                 [JUG]: 'j', [JUG_EMPTY]: 'i', [SPONGE]: 's', [CARDBOARD]: 'd',
@@ -198,12 +179,7 @@ const WRITE = { [NONE]: '-', [BAG]: '$', [CAN_FULL]: 'C', [CAN_EMPTY]: 'c', [TRA
                 [CHAIR]: 'h', [BROOM]: 'r',
                 [CABC_U]: 'a', [CABC_D]: 'e', [CABC_L]: 'k', [CABC_R]: 'm',
                 [MAG_U]: 'f', [MAG_D]: 'l', [MAG_L]: 'p', [MAG_R]: 'q',
-                [MAGN_U]: '1', [MAGN_D]: '2', [MAGN_L]: '3', [MAGN_R]: '4',
-                [BAR_U]: '^', [BAR_D]: 'v', [BAR_L]: '<', [BAR_R]: '>' };
-
-const glyphOf = o => WRITE[o] ?? (() => {
-  throw new Error(`no glyph for occupant ${o}`);
-})();
+                [MAGN_U]: '1', [MAGN_D]: '2', [MAGN_L]: '3', [MAGN_R]: '4' };
 
 // Terrain rides in the masks, not in this grid.
 function glyphFor(c, isRac, letters) {
@@ -211,7 +187,8 @@ function glyphFor(c, isRac, letters) {
   if (!c.exit) {
     if (isRac) return '@';
     if (isMultiCell(c.o)) return letters.get(c.pid);
-    return glyphOf(c.o);
+    if (!WRITE[c.o]) throw new Error(`no glyph for occupant ${c.o}`);
+    return WRITE[c.o];
   }
   if (isRac) return '+';
   if (c.o === NONE) return 'E';
@@ -228,11 +205,9 @@ const INT_KEYS = new Set(['par', 'traps', 'solves', 'lead', 'tail']);
 const BOOL_KEYS = new Set(['arm', 'fan']);
 const BOOLS = { on: true, off: false, true: true, false: false };
 
-// Four directives open a verbatim block, each closed by `:end`: the occupant `:grid`, the
-// optional `:water` and `:cart` masks laid over it, and `:hold` — which is a LIST rather than a
-// mask, because what it says is not one character per cell. A cell that is carrying a barrow
-// that is itself carrying something has a chain in it, and a chain is as long as it is.
-const BLOCK_KEYS = new Set(['grid', 'water', 'cart', 'hold']);
+// Three directives open a verbatim block, each closed by `:end`: the occupant `:grid`, and the
+// optional `:water` and `:cart` masks laid over it.
+const BLOCK_KEYS = new Set(['grid', 'water', 'cart']);
 
 /**
  * One grammar, two files. `sectionKey` is 'level' or 'solution'; entries collect every
@@ -320,7 +295,6 @@ export function formatLevelPack(pack) {
     out.push(':grid', ...l.grid, ':end');
     if (l.water) out.push(':water', ...l.water, ':end');
     if (l.cart) out.push(':cart', ...l.cart, ':end');
-    if (l.hold) out.push(':hold', ...l.hold, ':end');
     out.push('');
   }
   return out.join('\n').replace(/\n+$/, '\n');
@@ -392,12 +366,8 @@ export function toState(level) {
       for (let x = 0; x < cols; x++) {
         const ch = level.cart[y]?.[x] ?? '-';
         if (FLOOR_ALIASES.has(ch)) { row.push(null); continue; }
-        const kind = CART_KINDS_IN_MASK.find(k => k.glyphs.includes(ch));
-        if (!kind) {
-          const all = CART_KINDS_IN_MASK.flatMap(k => k.glyphs).join('');
-          throw new Error(`${level.id}: :cart takes ${all} or floor, got ${JSON.stringify(ch)} at (${x + 1},${y + 1})`);
-        }
-        cells[y][x].ck = kind.ck;
+        if (!SKATE_POOL.includes(ch))
+          throw new Error(`${level.id}: :cart takes ${SKATE_POOL.join('')} or floor, got ${JSON.stringify(ch)} at (${x + 1},${y + 1})`);
         const c = cells[y][x];
         if (c.wall) throw new Error(`${level.id}: (${x + 1},${y + 1}) is both wall and cart`);
         if (c.exit) throw new Error(`${level.id}: the exit cannot hold a cart at (${x + 1},${y + 1})`);
@@ -408,73 +378,10 @@ export function toState(level) {
       }
       marks.push(row);
     }
-    // One id counter runs across all the kinds. Each kind has its own size check, because the
-    // kinds differ in size.
-    let nextCid = 0;
-    for (const k of CART_KINDS_IN_MASK)
-      nextCid = labelBlobs(cells,
-        marks.map(row => row.map(ch => (ch !== null && k.glyphs.includes(ch) ? ch : null))),
-        level.id, 'cart', k.what,
-        n => (n !== k.size ? `covers ${n} cell${n === 1 ? '' : 's'}; a ${k.what} is exactly ${k.word}` : null),
-        nextCid);
-  }
-  // A carried barrow is cargo, and cargo needs something to be in. On the floor it would be a
-  // code no branch can shove and no writer can put back — `:cart` is where a barrow that is
-  // standing on its own wheel is written.
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    if (isCarriedBarrow(cells[y][x].o) && cells[y][x].cart === undefined)
-      throw new Error(`${level.id}: a carried barrow at (${x + 1},${y + 1}) with no cart to ride in`);
-  }
-
-  // What a carried barrow has inside it. One line per loaded cell, `x,y` in grid indices
-  // followed by the chain from the outside in — so `4,2 >C` is a barrow facing right with a
-  // full can in it, riding in whatever stands at (4,2).
-  //
-  // A list and not a mask, and read last: it names cells the grid and the cart mask have
-  // already settled, and everything it can say is a statement ABOUT one of them.
-  if (level.hold) {
-    const seen = new Set();
-    for (const raw of level.hold) {
-      const line = raw.trim();
-      if (!line || line.startsWith(';')) continue;
-      const m = /^(\d+),(\d+)[ \t]+(\S+)$/.exec(line);
-      if (!m) throw new Error(`${level.id}: :hold wants 'x,y glyphs', got ${JSON.stringify(raw)}`);
-      const [, sx, sy, chain] = m;
-      const x = Number(sx), y = Number(sy);
-      if (x >= cols || y >= rows) throw new Error(`${level.id}: :hold names (${x},${y}), off a ${cols}x${rows} grid`);
-      if (seen.has(`${x},${y}`)) throw new Error(`${level.id}: :hold names (${x},${y}) twice`);
-      seen.add(`${x},${y}`);
-      // Only a carried barrow has anywhere to put one. Anything else with a `:hold` line is a
-      // board that cannot exist, and one nothing downstream would be able to read back out.
-      if (!isCarriedBarrow(cells[y][x].o))
-        throw new Error(`${level.id}: (${x},${y}) is not a carried barrow, so it holds nothing`);
-      const codes = [...chain].map(ch => {
-        const spec = READ[ch];
-        if (!spec || spec.o === undefined || spec.o === NONE)
-          throw new Error(`${level.id}: :hold at (${x},${y}) takes occupant glyphs, got ${JSON.stringify(ch)}`);
-        return spec.o;
-      });
-      codes.forEach((o, i) => {
-        if (i < codes.length - 1 && !isCarriedBarrow(o))
-          throw new Error(`${level.id}: :hold at (${x},${y}) puts something inside ${JSON.stringify(chain[i])}, which is not a barrow`);
-        if (isMultiCell(o))
-          throw new Error(`${level.id}: :hold at (${x},${y}) holds ${JSON.stringify(chain[i])}, which is bigger than one cell`);
-      });
-      cells[y][x].hold = codes;
-    }
+    labelBlobs(cells, marks, level.id, 'cart', 'skateboard', exactlyTwo('skateboard'));
   }
   // Settled here rather than at each caller, so the game, the solver and every tool start from the same board.
   return settleAtRest({ cols, rows, cells, rac });
-}
-
-/** The `:hold` lines for a board, or null when nothing on it is carrying a loaded barrow. */
-export function toHold(s) {
-  const out = [];
-  for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) {
-    const h = s.cells[y][x].hold;
-    if (h?.length) out.push(`${x},${y} ${h.map(glyphOf).join('')}`);
-  }
-  return out.length ? out : null;
 }
 
 /** Used for traces and for the round-trip checks in `verify.mjs`. */
@@ -488,16 +395,7 @@ export function toGrid(s) {
  *  an ordinary occupant sitting in an ordinary cell, and `toGrid` writes it. */
 export function toCart(s) {
   if (!s.cells.some(row => row.some(c => c.cart !== undefined))) return null;
-  const letters = new Map(), used = new Map();
-  for (const row of s.cells) for (const c of row) {
-    if (c.cart === undefined || letters.has(c.cart)) continue;
-    const k = CART_KINDS_IN_MASK.find(m => m.ck === cartKindOf(c));
-    const n = used.get(k.what) ?? 0;
-    if (n >= k.glyphs.length)
-      throw new Error(`more than ${k.glyphs.length} of ${k.what}: the glyph pool is ${k.glyphs.join('')}`);
-    letters.set(c.cart, k.glyphs[n]);
-    used.set(k.what, n + 1);
-  }
+  const letters = lettersBy(s, 'cart', () => ({ pool: SKATE_POOL, what: 'skateboard' }));
   return s.cells.map(row =>
     row.map(c => (c.cart === undefined ? '-' : letters.get(c.cart))).join(''));
 }

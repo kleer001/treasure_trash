@@ -5,14 +5,10 @@
 // an entry's participant without depending on anything that reads a board. `handles.js` is where
 // a board is actually walked for its handles.
 
-// The lanes one cell holds at once. A cart, the cargo standing in it, and the load that cargo is
-// itself carrying all rest on the same cell, so the lane rather than the cell is what separates
-// them. An occupant's lane is how deep in the cell's chain it rides.
-export const CART_LANE = 'cart', BODY_LANE = 'body', RAC_LANE = 'rac';
-export const depthLane = d => String(d);
-/** How deep in a cell's contents a lane sits. A cart and a body rest on the cell itself. */
-export const laneDepth = lane => (/^\d+$/.test(lane) ? Number(lane) : 0);
-/** Whether a lane is one the board gives an id to, rather than a depth in a cell's chain. */
+// The lanes one cell holds at once. A cart and the cargo standing in it rest on the same cell, so the
+// lane rather than the cell is what separates them.
+export const CART_LANE = 'cart', BODY_LANE = 'body', RAC_LANE = 'rac', LOOSE_LANE = 'loose';
+/** Whether a lane is one the board gives an id to. */
 export const isBodyLane = lane => lane === CART_LANE || lane === BODY_LANE;
 
 export const handleAt = ([x, y], lane) => `${x},${y}/${lane}`;

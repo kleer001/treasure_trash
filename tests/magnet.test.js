@@ -67,18 +67,6 @@ test('what cannot keep pace is let go, and the magnet goes on alone', () => {
   assert.equal(held(after), 0, 'the chain let go');
 });
 
-test('a magnet takes hold of something already held, and the first hold survives', () => {
-  const s = S(['---------', '-@---FF--', '---------', 'E--------']);
-  const cart = toState({ id: 't', grid: ['---------', '-@---FF--', '---------', 'E--------'],
-                         cart: ['---------', '----r----', '---------', '---------'] });
-  cart.cells[1][4].grip = 1;                     // the barrow is towing the couch ahead of it
-  cart.cells[1][2].o = 34;                       // a magnet facing the towing barrow
-  const after = push(cart, 'r');
-  assert.equal(after.cells[1][4].grip, 1, 'the tow is untouched');
-  assert.equal(held(after), 4, 'magnet, barrow and both couch cells, one chain');
-  assert.ok(s, 'board builds');
-});
-
 test('metal already held stays put, and a loose magnet goes to it', () => {
   const s = S(['@q-c-p--E']);
   assert.equal(toGrid(s)[0], '@qcp----E', 'the can came to the first magnet; the second came to the can');
@@ -193,24 +181,6 @@ test('a scraped magnet takes nothing for the rest of the beat, and takes hold ag
   assert.equal(held(push(after, 'r')), 3, 'and the next beat takes it back');
 });
 
-test('a barrow hook is never cut by the scrape, so the barrow still tows what it holds', () => {
-  const s = S(['#l#----', '@-FF---', '-------', 'E------'], null,
-              ['-------', '-r-----', '-------', '-------']);
-  s.cells[1][1].grip = 1;
-  assert.equal(held(s), 4, 'the magnet holds the barrow, and the barrow the couch');
-  const after = push(s, 'r');
-  assert.deepEqual(toGrid(after).slice(1, 2), ['-@-FF--'], 'barrow and couch went on together');
-  assert.equal(after.cells[1][2].grip, 1, 'and the barrow still holds the couch');
-  assert.equal(held(after), 3, 'only the magnet let go');
-});
-
-test('a barrow hook is never cut, so a couch blocked at its far end refuses the whole tow', () => {
-  const s = S(['-l-----', '@-FF#--', '-------', 'E------'], null,
-              ['-------', '-r-----', '-------', '-------']);
-  s.cells[1][1].grip = 1;
-  assert.equal(refuse(s, 'r'), 'canRoom', 'the couch cannot go, and no magnet is there to scrape');
-});
-
 test('no cut field is left on any board of a traced scrape', () => {
   const s = S(['######', '##-###', '##l--#', '#qc--#', '#-@-E#', '######']);
   const r = explain(s, 'u', { trace: true });
@@ -288,11 +258,6 @@ test('a can on a skateboard that a tyre sets rolling stays in the field, and the
   assert.equal(toCart(s)[1], '--------PP-');
 });
 
-test('a barrow is metal, so it stops whole in the field', () => {
-  const s = push(S(['----l----', '@-------E'], ['---------', '--%%%%%--'], ['---------', '-r-------']), 'r');
-  assert.equal(toCart(s)[1], '----r----');
-});
-
 test('tar holds: a pull stops in it, metal in it draws the magnet over, and a magnet in it stays put', () => {
   assert.equal(toGrid(S(['@q--c--E'], ['---T----']))[0], '@-qc---E');
   assert.equal(toGrid(S(['@q--c--E'], ['----T---']))[0], '@--qc--E');
@@ -347,15 +312,6 @@ test('a thing in the near slot keeps the can behind it aboard', () => {
   const s = parked(['@q-sc---E'], ['---PP----']);
   assert.equal(toGrid(s)[0], '@q-sc---E');
   assert.equal(held(s), 0);
-});
-
-test('a barrow on a parked skateboard slides off with its load, and is a barrow again', () => {
-  const s = parked(['@---q----E'], ['------PP--']);
-  Object.assign(s.cells[0][7], { o: OCCUPANTS.BAR_R, hold: [OCCUPANTS.SPONGE] });
-  const after = push(s, 'r');
-  assert.equal(toGrid(after)[0], '-@--qs---E');
-  assert.equal(toCart(after)[0], '-----rPP--');
-  assert.equal(held(after), 2);
 });
 
 test('a magnet that faces stuck metal slides off a parked board to it', () => {

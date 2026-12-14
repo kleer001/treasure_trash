@@ -9,9 +9,9 @@
 // owns a fractional position, and can be parented to a cart rather than standing on a square.
 
 import { NONE, cell, cartCells, pieceCells, isCart, isMultiCell,
-         carriedKind, chainOf, restsOn, CAN_EMPTY, BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, GREASE, TAR, GLASS } from './rules.js';
-import { handleAt, anchorOf, depthLane, laneDepth, laneOf,
-         CART_LANE, BODY_LANE, RAC_LANE, isBodyLane } from './handles.js';
+         restsOn, CAN_EMPTY, BIN_EMPTY, JUG_EMPTY, SPONGE, CARDBOARD, GREASE, TAR, GLASS } from './rules.js';
+import { handleAt, anchorOf, laneOf,
+         CART_LANE, BODY_LANE, RAC_LANE, LOOSE_LANE, isBodyLane } from './handles.js';
 import { mulberry32 } from './rng.js';
 import { FRAME_RATE, clamp } from './art/timing.js';
 
@@ -25,7 +25,7 @@ export const CART = 'cart', COUCH = 'couch', RACCOON = 'raccoon', SPLASH = 'spla
 export const spriteHandle = sp => handleAt([sp.tx, sp.ty],
   sp.kind === RACCOON ? RAC_LANE
     : sp.kind === CART ? CART_LANE
-      : sp.kind === COUCH ? BODY_LANE : depthLane(sp.depth));
+      : sp.kind === COUCH ? BODY_LANE : LOOSE_LANE);
 
 /**
  * What identifies a sprite for comparison, and the sorted roll of every one on a stage. Ids and
@@ -37,8 +37,8 @@ export const spriteHandle = sp => handleAt([sp.tx, sp.ty],
  * here, with the sprites, so no checker can hold its own idea of what a sprite is.
  */
 export const shapeOf = sp => JSON.stringify([
-  sp.kind, sp.tx, sp.ty, sp.parent, sp.ref ?? null, sp.o ?? null, sp.ck ?? null,
-  sp.cells ?? null, sp.depth, sp.heading, sp.lie, sp.soaked ?? null,
+  sp.kind, sp.tx, sp.ty, sp.parent, sp.ref ?? null, sp.o ?? null,
+  sp.cells ?? null, sp.heading, sp.lie, sp.soaked ?? null,
 ]);
 
 /** Whether `sp` comes to rest on cell (x, y). */
@@ -71,7 +71,7 @@ export function stageFrom(state, seed = 1, decor = null) {
   const stage = { sprites: [], nextId: 0,
                   covered: new Map([...(decor ?? [])].filter(([h]) => laneOf(h) === COVER).map(([h, d]) => [h, d.under])) };
   const mint = (kind, x, y, extra = {}) => {
-    const sp = { id: stage.nextId++, kind, x, y, ax: x, ay: y, tx: x, ty: y, depth: 0,
+    const sp = { id: stage.nextId++, kind, x, y, ax: x, ay: y, tx: x, ty: y,
                  seed: (rnd() * 0x100000000) >>> 0, parent: null, dying: false, ...extra };
     sp.handle = spriteHandle(sp);
     const worn = decor?.get(sp.handle);
@@ -90,9 +90,7 @@ export function stageFrom(state, seed = 1, decor = null) {
     const c = cell(state, x, y);
     if (isCart(c) && !seenCart.has(c.cart)) {
       seenCart.add(c.cart);
-      // The kind rides on the sprite for the same reason it rides on the cell: a barrow and a
-      // cart are drawn differently and are not interchangeable.
-      mint(CART, x, y, { ref: c.cart, ck: c.ck, cells: offsets(cartCells(state, c.cart), x, y) });
+      mint(CART, x, y, { ref: c.cart, cells: offsets(cartCells(state, c.cart), x, y) });
     }
     if (c.pid !== undefined && !seenPid.has(c.pid)) {
       seenPid.add(c.pid);
@@ -109,10 +107,7 @@ export function stageFrom(state, seed = 1, decor = null) {
     // a second sprite per cell on top of it. `isMultiCell` rather than the couch by name, so a
     // kind added later cannot be missed.
     if (c.o === NONE || isMultiCell(c.o)) continue;
-    const extra = { parent: isCart(c) ? c.cart : null };
-    // `depth` is how far down the cell's stack this thing lies, and it also tells two sprites of
-    // the same code on one cell apart.
-    chainOf(c).forEach((o, depth) => mint(o, x, y, { ...extra, depth }));
+    mint(c.o, x, y, { parent: isCart(c) ? c.cart : null });
   }
   return stage;
 }
@@ -210,9 +205,8 @@ export function applyStep(stage, step, racTo = null, board = null) {
   }
 
   // Every sprite is resolved before any of them is changed, by the handle its entry names rather
-  // than by anything about how it draws. A step can move several things that are alike —
-  // a barrow riding in a barrow is the same code on the same cell as the barrow carrying it —
-  // and it can turn one into another. A handle cares about neither.
+  // than by anything about how it draws. A step can move several things that are alike, and it can
+  // turn one into another. A handle cares about neither.
   const held = holding(stage);
   const claim = e => {
     const sp = held.get(e.handle);
@@ -249,28 +243,19 @@ export function applyStep(stage, step, racTo = null, board = null) {
   });
 
   step.moved.forEach((m, i) => {
-    const sp = targets[i], rest = m.becomes, way = wayOf(m.dx, m.dy);
+    const sp = targets[i], rests = m.becomes, way = wayOf(m.dx, m.dy);
     sp.tx = sp.ax + m.dx; sp.ty = sp.ay + m.dy;
     if (way) sp.heading = way;
-    if (LIES.has(rest.o) && m.o !== rest.o) sp.lie = spilled(step, m);
-    if (rest.lane === CART_LANE) {
-      if (sp.kind !== CART) {
-        sp.kind = CART; sp.ref = rest.ref; sp.ck = carriedKind(m.o); sp.cells = [[0, 0]];
-      }
-    } else if (rest.lane !== BODY_LANE) {
-      // Cargo must not keep a cart kind, or the stage would differ from a rebuild of the board.
-      // It is converted in place and at once, so it keeps its draw seed and does not pop. One thing
-      // never shows as two sprites.
-      sp.kind = rest.o; sp.ref = undefined; sp.cells = undefined; sp.ck = undefined;
-    }
-    sp.depth = laneDepth(rest.lane);
+    if (LIES.has(rests) && m.o !== rests) sp.lie = spilled(step, m);
+    // Converted in place, so it keeps its draw seed and does not pop.
+    if (!isBodyLane(laneOf(m.handle))) sp.kind = rests;
     // A move that goes nowhere shows nothing on the board, so the cart's nudge is what shows it.
     // The parent is read before this step sets it, so a thing joining a cart does not lurch.
     const carrier = carriage.get(sp.parent);
     if (carrier && m.dx === 0 && m.dy === 0) sp.nudge = [carrier.dx, carrier.dy];
     if (m.parent !== undefined) sp.parent = m.parent;
     // It wears what it lands in once it has landed, not as it sets off.
-    if (SOAKERS.has(rest.o) && sp.parent === null) sp.soaking = liquidOf(cell(board, sp.tx, sp.ty));
+    if (SOAKERS.has(rests) && sp.parent === null) sp.soaking = liquidOf(cell(board, sp.tx, sp.ty));
   });
 
   step.gone.forEach((g, i) => {
@@ -305,7 +290,7 @@ export function applyStep(stage, step, racTo = null, board = null) {
       id: stage.nextId++, kind: kindIn(e.lane, e.o, e.effect),
       x: ax, y: ay, ax, ay, tx: x, ty: y,
       heading: wayOf(x - ax, y - ay), lie: null,
-      depth: laneDepth(e.lane), handle: e.handle,
+      handle: e.handle,
       seed: (stage.nextId * 2654435761) >>> 0, parent: e.parent ?? null, dying: false,
       ref: body ? e.ref : undefined, o: e.lane === BODY_LANE ? e.o : undefined,
       cells: body ? offsets(e.cells, x, y) : undefined,
@@ -448,7 +433,7 @@ export function pileLook(seed) {
 const dist = st => Math.max(1, ...st.moved.map(m => Math.abs(m.dx) + Math.abs(m.dy)));
 
 const rolls = st => st.moved.some(m =>
-  laneOf(m.handle) === CART_LANE && m.becomes.lane === CART_LANE);
+  laneOf(m.handle) === CART_LANE);
 
 /** A drop gets beats of its own, since crammed into one it reads as cut rather than as falling. */
 const drops = st => st.gone.some(g => g.effect === 'falls');

@@ -24,7 +24,7 @@ import { dirname, resolve } from 'node:path';
 import { parseLevelPack, parseLurd, toState, toGrid, toCart } from '../src/format.js';
 import { analyze, TooManyStates } from '../src/solver.js';
 import {
-  DIR_ORDER, DIRS, MOVE, PUSH, TEAR, BAG, BAGS_IN, NONE, explain, cell, chainOf, fan, canStand, isOccupiable,
+  DIR_ORDER, DIRS, MOVE, PUSH, TEAR, BAG, BAGS_IN, NONE, explain, cell, fan, canStand, isOccupiable,
   bagsLeft, isWon, restsOn, spanRestsOn,
 } from '../src/rules.js';
 import { laneOf, isBodyLane } from '../src/handles.js';
@@ -89,16 +89,13 @@ function orderChoices(a, start) {
   const intact = bagsLeft(start);
   const bagsOf = s => {
     const out = new Map();
-    for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++)
-      chainOf(cell(s, x, y)).forEach((o, i) => {
-        if (BAGS_IN[o]) out.set(`${y * s.cols + x}.${i}`, o);
-      });
+    for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) {
+      const { o } = cell(s, x, y);
+      if (BAGS_IN[o]) out.set(y * s.cols + x, o);
+    }
     return out;
   };
-  const boardOrder = (p, q) => {
-    const [pc, pi] = p.split('.').map(Number), [qc, qi] = q.split('.').map(Number);
-    return pc - qc || pi - qi;
-  };
+  const boardOrder = (p, q) => p - q;
 
   let fresh = 0;
   const labels = new Map();
@@ -125,7 +122,7 @@ function orderChoices(a, start) {
     for (const e of node.edges) {
       if (e.kind !== TEAR) continue;
       const t = a.states.get(e.to).state;
-      const bag = labels.get(k).get(`${t.rac.y * t.cols + t.rac.x}.0`);
+      const bag = labels.get(k).get(t.rac.y * t.cols + t.rac.x);
       safeByBag.set(bag, (safeByBag.get(bag) ?? false) || !a.dead.has(e.to));
     }
   }
@@ -430,7 +427,7 @@ export function inertPieces(room, a, { maxStates = MAX_STATES, onDag } = {}) {
 const GATE_MODES = new Set(['erase', 'wall', 'dry', 'kind', 'none']);
 const GATE_KINDS = { push: PUSH, tear: TEAR, move: MOVE };
 
-/** Read a `:gate` value. Cells are `x,y` in grid indices, the way `:hold` writes them. */
+/** Read a `:gate` value. Cells are `x,y` in grid indices. */
 export function parseGate(gate, id) {
   const [mode, ...rest] = String(gate).trim().split(/\s+/);
   if (!GATE_MODES.has(mode))

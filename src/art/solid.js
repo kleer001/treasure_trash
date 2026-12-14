@@ -26,7 +26,6 @@ export const SOLIDS = {
   tyreH: { shape: 'front', size: 8 },
   tyreV: { shape: 'round', size: 0 },
   magnet: { shape: 'front', size: 6 },
-  barrow: { shape: 'front', size: 14 },
   cabinet: { shape: 'front', size: 24 },
   drawer: { shape: 'square', size: 16 },
   couch: { shape: 'front', size: 20 },

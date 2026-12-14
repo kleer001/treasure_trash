@@ -111,14 +111,14 @@ test('a wheelie bin rolls first and dumps after, out of the BIN', () => {
   assert.equal(roll.impact, true, 'and it stopped because something stopped it');
   assert.equal(bagsLeft(r.frames[1]), 1, 'the bag is accounted for throughout, never in limbo');
   assert.deepEqual(dump.spawned, [arrives({ o: BAG, cells: [[2, 1]], from: [2, 0] })]);
-  assert.equal(dump.moved[0].becomes.o, WHEELIE_EMPTY, 'and it empties as the bag leaves');
+  assert.equal(dump.moved[0].becomes, WHEELIE_EMPTY, 'and it empties as the bag leaves');
   assert.equal(dump.impact, false, 'the dump is the consequence, not another collision');
 });
 
 test('an empty wheelie bin rolls with nothing to eject', () => {
   const r = audit('wheelie-empty', ['-----', '-----', '--w--', '--@--', 'E----'], 'u');
   assert.deepEqual(r.steps[0].spawned, []);
-  assert.equal(r.steps[0].moved[0].becomes.o, WHEELIE_EMPTY, 'it is already the empty one');
+  assert.equal(r.steps[0].moved[0].becomes, WHEELIE_EMPTY, 'it is already the empty one');
 });
 
 test('a cart reports one translation per cell of travel', () => {
@@ -259,7 +259,7 @@ test('a rug that sets a bicycle going reports the bicycle as a BODY', () => {
 test('a swept container reports what it becomes as it sheds', () => {
   const r = audit('sweep', ['-----------', '-@rC-------', 'E----------'], 'r');
   const head = r.steps[0].moved.find(m => m.o === CAN_FULL);
-  assert.equal(head.becomes.o, CAN_EMPTY, 'the can that sheds says so');
+  assert.equal(head.becomes, CAN_EMPTY, 'the can that sheds says so');
   assert.equal(r.steps[0].spawned.filter(sp => sp.o === BAG).length, 1);
 });
 
@@ -324,8 +324,8 @@ test('trash swept into a canal fills it, and the step says which lane took it', 
 test('a container the lane takes goes down whole, however it got there', () => {
   const shoved = audit('can-onto-grate', ['########', '#@C----#', '#-----E#', '########'], 'r',
     { water: ['--------', '---O----', '--------', '--------'] });
-  const ejected = audit('can-out-of-barrow', ['##########', '#@CC----E#', '##########'], 'r',
-    { water: ['----------', '----O-----', '----------'], cart: ['----------', '---r------', '----------'] });
+  const ejected = audit('can-off-a-skateboard', ['##########', '#@CC----E#', '#--------#', '##########'], 'r',
+    { water: ['----------', '----O-----', '----------', '----------'], cart: ['----------', '---P------', '---P------', '----------'] });
   for (const [what, r] of [['shoved', shoved], ['ejected', ejected]]) {
     const all = r.steps.flatMap(st => st.spawned);
     assert.deepEqual(all.filter(sp => sp.o === BAG), [], `${what}: nothing is left on the floor`);

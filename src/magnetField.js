@@ -64,7 +64,7 @@ export function createMagnetField({ clock, since }) {
       const now = clock();
       // One that still shows starts over at full strength.
       const burst = last => (last ? now - Math.min(since(last.t0), FIELD.pushIn * FRAME_MS) : now);
-      const startedOn = ([x, y]) => stage.sprites.find(sp => isMagnet(sp.kind) && !sp.depth && sp.ax === x && sp.ay === y);
+      const startedOn = ([x, y]) => stage.sprites.find(sp => isMagnet(sp.kind) && sp.ax === x && sp.ay === y);
       const acting = actsOn(stage, next);
       const sent = step.pushes.map(([by, of]) => ({ a: startedOn(by), b: startedOn(of), what: 'push', stays: false, end: null }));
       const on = [...acting, ...sent.filter(f => !acting.some(p => alike(p, f)))].map(f => {

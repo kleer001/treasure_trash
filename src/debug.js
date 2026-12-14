@@ -6,7 +6,6 @@
 // can be read by a plain object in a test.
 import { OCCUPANTS, restsOn } from './rules.js';
 import { census } from './stage.js';
-import { CART_LANE, laneDepth } from './handles.js';
 
 // Occupant names come from rules.js, so a log line names a piece as the engine does. Derived
 // rather than listed: a code added to the engine is named here without a second edit.
@@ -17,10 +16,8 @@ const at = ([x, y]) => `${x},${y}`;
 const cart = n => `cart#${n}`;
 
 const rests = m =>
-  (m.becomes.o !== m.o ? ` becomes ${named(m.becomes.o)}` : '')
-  + (m.becomes.lane === CART_LANE && m.becomes.ref !== m.ref ? ` into ${cart(m.becomes.ref)}` : '')
-  + (m.parent != null ? ` in ${cart(m.parent)}` : '')
-  + (laneDepth(m.becomes.lane) ? ` @${laneDepth(m.becomes.lane)}` : '');
+  (m.becomes !== m.o ? ` becomes ${named(m.becomes)}` : '')
+  + (m.parent != null ? ` in ${cart(m.parent)}` : '');
 
 const span = e => `${e.o === null ? '' : named(e.o)}${e.ref === null ? '' : `#${e.ref}`} ${e.handle}`
   + (e.cells.length > 1 ? ` ${e.cells.map(at).join(' ')}` : '');

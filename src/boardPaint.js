@@ -1,7 +1,7 @@
 // Draws the room on the board canvas, in compositor layers.
 import {
   isMagnet, BAG, CAN_FULL, CAN_EMPTY, BICYCLE, RUG, DIRS, exitLit, fan, inGrid, cell,
-  GREASE, TAR, GLASS, COVERED, isBarrow, barrowFace, gripTarget, OCCUPANTS as CODES,
+  GREASE, TAR, GLASS, COVERED, gripTarget, OCCUPANTS as CODES,
 } from './rules.js';
 import { drawOccupant, exitArrowDir, PALETTE as C } from './sprites.js';
 import { segAt, travelAt } from './art/press.js';
@@ -54,13 +54,11 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
     ctx.restore();
   }
 
-  // The nudge that clears a thing riding inside another is done here rather than in each drawing,
-  // because no drawing knows how deep it is.
   function drawSprite(sp, f){
     const [jx, jy] = jolt(sp, f.pose);
-    if(!sp.depth && !jx && !jy) return paintSprite(sp, f);
+    if(!jx && !jy) return paintSprite(sp, f);
     ctx.save();
-    ctx.translate(sp.depth * 2 + jx, sp.depth * 2 + jy);
+    ctx.translate(jx, jy);
     paintSprite(sp, f);
     ctx.restore();
   }
@@ -114,10 +112,7 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
       };
       if(!clips.paint(sp, own)) own();
     }
-    else if(sp.kind === CART){
-      if(isBarrow(sp.ck)) SP.barrow(sp.x, sp.y, barrowFace(sp.ck));
-      else SP.skateboard(sp.cells, sp.x, sp.y);
-    }
+    else if(sp.kind === CART) SP.skateboard(sp.cells, sp.x, sp.y);
     else {
       const own = () => drawOccupant(SP, CODES, sp.kind, sp.x, sp.y, {
         seed: sp.seed, lie: sp.lie, wet: sp.soaks ? (sp.soak ?? 1) : 0, scraps: sp.scraps,
