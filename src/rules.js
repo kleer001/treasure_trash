@@ -433,9 +433,11 @@ function unload(next, from, to, o, becomes, step) {
 function applyIntoCart(s, next, cid, { file, beyond, out, dx, dy }, o, step) {
   for (let j = file.length - 1; j > 0; j--) {
     const was = cell(s, ...file[j - 1]).o;
+    vacate(cell(next, ...file[j]));
     cell(next, ...file[j]).o = was;
     if (was !== NONE) step.moved.push(moves({ o: was, from: file[j - 1], to: file[j], parent: cid }));
   }
+  vacate(cell(next, ...file[0]));
   cell(next, ...file[0]).o = o;
   if (out !== NONE && !unload(next, file[file.length - 1], beyond, out, landsAs(out), step))
     tipOut(next, out, beyond, dx, dy, step);
@@ -621,6 +623,10 @@ const tipFits = (s, o, at, dx, dy) => {
   return (t.pours ? canPour : isOccupiable)(s, x, y);
 };
 
+/** Whether load `o` can leave a cart that goes along (dx, dy) for the cell `behind` it. */
+const canFallOff = (s, o, behind, dx, dy) => isOccupiable(s, ...behind)
+  && (behind[0] !== s.rac.x || behind[1] !== s.rac.y) && tipFits(s, o, behind, -dx, -dy);
+
 const tipsInto = (o, at, dx, dy) => (sheds(o) ? tipCell(at, dx, dy) : null);
 
 /** The one place a container sheds. `at` already holds it; this is the bill for landing. */
@@ -675,10 +681,11 @@ function handOff(next, from, dx, dy, step) {
       if (shoveCart(next, cid, p, dx, dy, { struck: true }).ok) { kick = { cid, entry: [...p] }; break; }
       const back = [p[0] - dx, p[1] - dy];
       const it = inGrid(next, ...back) ? cell(next, ...back) : null;
-      if (it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)) {
+      if (c.o === NONE && it && it.o !== NONE && !isMultiCell(it.o) && !isCart(it)) {
         c.o = it.o;
         it.o = NONE;
-        moved.push(moves({ o: c.o, from: back, to: [...p], parent: cid }));
+        const from = arrivesAt({ moved: moved.slice(-1) }, back) ? moved.pop().cells[0] : back;
+        moved.push(moves({ o: c.o, from, to: [...p], parent: cid }));
       } else {
         bodies.push(moves({ cells: cartCells(next, cid), lane: CART_LANE, ref: cid, dx: 0, dy: 0,
                             effect: 'rattles', blow: [dx, dy] }));
@@ -800,6 +807,9 @@ const nameMove = (step, was, cells, dx, dy) => {
   else cells.forEach(([x, y], i) => step.moved.push(moves({ o: was[i].o, from: [x, y], dx, dy })));
 };
 
+/** A hold is written on the cell, so it goes with the thing that leaves. */
+const vacate = c => { c.o = NONE; c.grip = undefined; };
+
 /**
  * Empties the cells `own` and returns what each held, for `put`. `= undefined`, not `delete`:
  * deleting a property drops the cell into dictionary mode and every clone and key of every state
@@ -812,7 +822,7 @@ function lift(next, own) {
   });
   for (const [x, y] of own) {
     const c = cell(next, x, y);
-    c.o = NONE; c.pid = undefined; c.cart = undefined; c.grip = undefined;
+    vacate(c); c.pid = undefined; c.cart = undefined;
   }
   return was;
 }
@@ -867,7 +877,7 @@ const onDeck = (s, p, cid) => cartAt(s, p) === cid && cell(s, ...p).o === NONE;
 function slideLoad(next, at, dx, dy, step) {
   const c = cell(next, ...at), { o, cart, grip } = c;
   const to = [at[0] + dx, at[1] + dy];
-  c.o = NONE; c.grip = undefined;
+  vacate(c);
   if (onDeck(next, to, cart)) {
     cell(next, ...to).o = o;
     step.moved.push(moves({ o, from: at, to, parent: cart }));
@@ -997,8 +1007,8 @@ function closeGap(next, m, at, max, step, mayWalk) {
 }
 
 /**
- * `dx,dy` is the shove that carried the magnet at `mx,my` here. With no direction, the call asks
- * the same question of a magnet that did not move, which `settleMagnets` asks of every magnet.
+ * `dx,dy` is how far a shove carried the magnet at `mx,my`. With neither, the call asks the same
+ * question of a magnet that did not move, which `settleMagnets` asks of every magnet.
  *
  * Returns whether it changed anything — a link taken or dropped is board state the account never
  * mentions, so nothing downstream can see it by looking at the step.
@@ -1019,7 +1029,8 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
     if (along) {
       cell(next, mx, my).grip = k - along;
     } else if (dx || dy) {
-      if (inGrid(next, ...lag) && drawIn(next, lag, dx, dy, 1)) {
+      const oneCell = Math.abs(dx + dy) === 1;
+      if (oneCell && drawIn(next, lag, dx, dy, 1)) {
         slideBody(next, lag, dx, dy, step);
         wrote = true;
       } else {
@@ -1037,6 +1048,7 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
       const [to, drew] = closeGap(next, [mx, my], at, Math.min(2, g - 1), step, !(dx || dy));
       if (drew) {
         [mx, my] = to;
+        if (!isMagnet(cell(next, mx, my).o)) return true;
         cell(next, mx, my).grip = g - drew;
         wrote = true;
       }
@@ -1052,6 +1064,7 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
     return wrote;
   }
   const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, !(dx || dy));
+  if (!isMagnet(cell(next, ...to).o)) return true;
   const gap = k - drew;
   if (ridesBoard(cell(next, to[0] + f[0] * gap, to[1] + f[1] * gap))) return wrote || drew > 0;
   cell(next, ...to).grip = gap;
@@ -1202,7 +1215,7 @@ function openInPlace(next, at, step, clears) {
       }
       if (!travelsInto(next, ...past, f[0], f[1])) return draw;
       const shoved = inWay.o;
-      cell(next, ...draw).o = NONE;
+      vacate(cell(next, ...draw));
       const taken = drop(next, past, shoved, 'shoved by a drawer');
       step.moved.push(moves({ o: shoved, from: draw, to: past }));
       if (taken) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken }));
@@ -1297,9 +1310,8 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
       const tail = f[f.length - 1];
       const out = cell(next, ...tail).o;
       const behind = at(tail, -1);
-      if (out === NONE || (behind[0] === s.rac.x && behind[1] === s.rac.y)) continue;
-      if (!isOccupiable(next, ...behind) || !tipFits(next, out, behind, -dx, -dy)) continue;
-      cell(next, ...tail).o = NONE;
+      if (out === NONE || !canFallOff(next, out, behind, dx, dy)) continue;
+      vacate(cell(next, ...tail));
       unload(next, tail, behind, out, landsAs(out), step);
       tipOut(next, out, behind, -dx, -dy, step);
     }
@@ -1329,6 +1341,28 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     }
   });
   catchLoads(cellKeys(cartCells(next, cid)));
+
+  // `run` is what still drives the cart, and `rested` what rolled behind it and then stopped.
+  let run = tail, hasRolled = false;
+  const rested = [], setOff = cellKeys(tail);
+  const rest = cells => { if (hasRolled) rested.push(...cells); };
+  const follow = step => {
+    if (!run.length) return;
+    if (cell(next, ...at(run[0], 1)).o !== NONE) { rest(run); run = []; return; }
+    const was = moveBody(next, run, dx, dy);
+    nameMove(step, was, run, dx, dy);
+    run = run.map(p => at(p, 1));
+    hasRolled = true;
+    const i = run.findIndex((p, j) => stopOn(next, [p], dx, dy, [was[j].o], setOff));
+    if (i < 0) return;
+    const taken = takenBy(cell(next, ...run[i]), was[i].o, 'train');
+    if (taken) {
+      vacate(cell(next, ...run[i]));
+      if (step) step.gone.push(goneAs(step.moved.at(i - run.length), taken));
+    }
+    rest(run.slice(i));
+    run = run.slice(0, i);
+  };
   for (;;) {
     const ahead = aheadAt(n);
     const canShed = i => tipFits(next, loads[i].at(-1), at(files[i].at(-1), n), -dx, -dy);
@@ -1349,7 +1383,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
       const load = loads[i], depth = load.length, out = load[depth - 1];
       const behind = at(f[depth - 1], end - 1);
       if (!rolling && out !== NONE
-          && (!isOccupiable(next, ...behind) || !tipFits(next, out, behind, -dx, -dy))) return;
+          && !canFallOff(next, out, behind, dx, dy)) return;
 
       const from = rolling && taken[i] === NONE ? held[i] : 0;
       for (let j = depth - 1; j > from; j--) {
@@ -1370,17 +1404,17 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
       }
     });
 
+    const stood = files.flatMap(f => [at(f[0], end), ...f.map(p => at(p, n))])
+      .map(p => cell(next, ...p)).map(c => [c, c.o]);
     repaint(end, n);
-    if (rolling && tail.length) {
-      const run = tail.map(c => at(c, n));
-      nameMove(step, moveBody(next, run, dx, dy), run, dx, dy);
-    }
     n = end;
     shed ||= spill.length > 0;
     for (const [p, o] of spill) {
       drop(next, p, o);
       tipOut(next, o, p, -dx, -dy, step);
     }
+    for (const [c, o] of stood) if (c.o !== o) c.grip = undefined;
+    if (rolling) follow(step);
     if (trace && (rolling || step.moved.length)) {
       frames.push(cloneState(next)); steps.push(step);
       if (rolling) lastRoll = steps.length - 1;
@@ -1402,7 +1436,8 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   }
 
   const dump = mkStep();
-  if (n > 0) dropBags(next, tail.map(p => at(p, n)), dx, dy, dump);
+  rest(run);
+  dropBags(next, rested, dx, dy, dump);
   if (trace && tells(dump)) { frames.push(cloneState(next)); steps.push(dump); }
 
   if (!struck) stepIn(s, next, ...(tail.length ? [s.rac.x + dx, s.rac.y + dy] : entry));
@@ -1800,14 +1835,13 @@ function pushSlide(ctx) {
   else drop(next, at, lands);
 
   const grip = cell(next, tx, ty).grip;
-  cell(next, tx, ty).o = NONE;
-  cell(next, tx, ty).grip = undefined;
+  vacate(cell(next, tx, ty));
   const hands = carried && !swallowed && !shove && !halted;
   return handOn(ctx, step, next, hands && opts.trace ? cloneState(next) : null, hands && [at[0] + dx, at[1] + dy], strike => {
     const rest = shove ? shove.file[0] : at;
     if (!isMagnet(o) || cell(next, ...rest).o !== o) return;
     cell(next, ...rest).grip = grip;
-    magnetResolve(next, ...rest, hands ? strike : step, dx, dy);
+    magnetResolve(next, ...rest, hands ? strike : step, rest[0] - tx, rest[1] - ty);
   });
 }
 

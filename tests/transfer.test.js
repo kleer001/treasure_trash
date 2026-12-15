@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { explain } from '../src/rules.js';
-import { toState, toGrid } from '../src/format.js';
+import { toState, toGrid, toCart } from '../src/format.js';
 
 const S = grid => toState({ id: 't', grid });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
@@ -60,6 +60,39 @@ test('a full bin keeps its bag with no free cell behind it, on a skateboard, or 
   assert.ok(!toGrid(push(S(['@rW-----', 'E-------']), 'r'))[0].includes('$'), 'swept by a broom');
   const aboard = toState({ id: 't', grid: ['@-W-----', 'E-------'], cart: ['-PP-----', '--------'] });
   assert.ok(!toGrid(push(aboard, 'r'))[0].includes('$'), 'carried by a skateboard');
+});
+
+test('what drives a skateboard stops where it would stop with no skateboard ahead of it', () => {
+  const bare = '------------';
+  for (const [why, below, water, after] of [
+    ['a grate takes the first, and the bin stops behind it', bare, '------O-----', '-@--$w------'],
+    ['a magnet holds the first, and the bin stops behind it', '------f-----', bare, '-@--$wo-----'],
+  ]) {
+    const room = { id: 't', grid: ['@Wo---------', below, 'E-----------'], water: [water, bare, bare] };
+    assert.equal(toGrid(push(toState(room), 'r'))[0], after, `${why}, alone`);
+    const driving = push(toState({ ...room, cart: ['---PP-------', bare, bare] }), 'r');
+    assert.equal(toGrid(driving)[0], after, `${why}, behind a skateboard`);
+    assert.equal(toCart(driving)[0], '----------PP', 'and the skateboard rolls on');
+  }
+});
+
+test('a load that falls off the back of a skateboard stops what drives it', () => {
+  const s = toState({ id: 't', grid: ['@occ--c-----', 'E-----------'], cart: ['--PP--------', '------------'] });
+  const after = toGrid(push(s, 'r'))[0];
+  assert.equal(after.slice(0, 5), '-@-oc');
+  assert.equal((after.match(/c/g) ?? []).length, 3);
+});
+
+test('a tyre that hits a loaded skateboard that cannot move takes nothing off it', () => {
+  const s = toState({ id: 't', grid: ['@o--cc#--', 'E--------'], cart: ['----PP---', '---------'] });
+  assert.equal(toGrid(push(s, 'r'))[0], '-@-occ#--');
+});
+
+test('a load never falls off a skateboard onto the raccoon', () => {
+  const s = toState({ id: 't', grid: ['--@C-----', '---f----E'], cart: ['---PP----', '---------'] });
+  const r = explain(s, 'r');
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'canRoom');
 });
 
 test('a roll that ends down a grate carries the bag down with it', () => {

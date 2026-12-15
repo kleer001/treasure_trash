@@ -125,6 +125,12 @@ test('a bin that is hit rolls, and drops its bag in a beat of its own after that
   assert.deepEqual(dump.spawned, [arrives({ o: BAG, cells: [[6, 0]], from: [7, 0] })]);
 });
 
+test('a thing that rolls and then lands on a skateboard moves once in its step', () => {
+  const r = audit('roll aboard', ['--@h-W---', 'E--------'], 'r',
+    { water: ['-------%-', '---------'], cart: ['-------PP', '---------'] });
+  assert.deepEqual(r.steps[1].moved.map(m => [m.o, m.cells[0]]), [[WHEELIE, [5, 0]]]);
+});
+
 test('an empty wheelie bin rolls with nothing to eject', () => {
   const r = audit('wheelie-empty', ['-----', '-----', '--w--', '--@--', 'E----'], 'u');
   assert.deepEqual(r.steps[0].spawned, []);

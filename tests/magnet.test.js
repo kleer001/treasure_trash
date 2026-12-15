@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, MAGNET_REACH, inAHold, restsOn, OCCUPANTS } from '../src/rules.js';
+import { explain, isMagnet, MAGNET_REACH, inAHold, restsOn, OCCUPANTS } from '../src/rules.js';
 import { anchorOf } from '../src/handles.js';
 import { toState, toGrid, toCart, toWater } from '../src/format.js';
 
@@ -65,6 +65,32 @@ test('what cannot keep pace is let go, and the magnet goes on alone', () => {
   assert.equal(toGrid(after)[1], '--@w---', 'the bin stayed where the wall left it');
   assert.equal(toGrid(after)[2], '--q#---', 'and the magnet carried on down');
   assert.equal(held(after), 0, 'the chain let go');
+});
+
+test('a magnet that slides on grease past an empty skateboard leaves it where it stands', () => {
+  const s = S(['--@----', '--qc---', '-------', '-------', '-------', '-------', 'E------'],
+    ['-------', '-------', '--%----', '--%----', '-------', '-------', '-------'],
+    ['-------', '-------', '-------', '---PP--', '-------', '-------', '-------']);
+  const r = explain(s, 'd', { trace: true });
+  assert.equal(toCart(r.next)[3], '---PP--');
+  assert.equal(toGrid(r.next)[4], '--q----');
+  assert.deepEqual(r.steps.flatMap(st => st.moved).map(m => m.o), [s.cells[1][2].o], 'only the magnet moves');
+});
+
+test('no hold stays on a cell that its magnet has left', () => {
+  for (const [why, s, d] of [
+    ['thrown off the side of a skateboard that a wall stops',
+      S(['-qc#-E#--', '@--#-----'], undefined, ['PP-------', '---------']), 'u'],
+    ['carried off by a skateboard that picks it up',
+      S(['--E-----', '--------', '@------l', '-------c', '--------'], undefined,
+        ['--------', '--------', '-PP-----', '--------', '--------']), 'r'],
+    ['lost down a grate on the way to a can',
+      S(['@q---c--', 'E-------'], ['----OT--', '--------']), 'r'],
+  ]) {
+    const { next } = explain(s, d);
+    for (const row of next.cells) for (const c of row)
+      assert.ok(c.grip === undefined || isMagnet(c.o), why);
+  }
 });
 
 test('metal already held stays put, and a loose magnet goes to it', () => {

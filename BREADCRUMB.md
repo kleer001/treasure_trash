@@ -24,13 +24,11 @@ Origins checked through #0 (never)
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
          - Claude's observation: a pane broken into water, then filled with trash, still refuses
            the raccoon as glass.
-         - Claude's observation: a thing that rolls over an open grate while it drives a
-           skateboard ahead of it does not fall in, and the same thing rolling alone does.
-         - Claude's observation, a fault: a magnet that holds metal and slides across two or more
-           cells of grease drags an empty skateboard that it passes by one cell (`lag` in
-           `magnetResolve`, `src/rules.js`, uses one step of the slide).
-         - Claude's observation, a fault that nobody can see in play: when a board with a magnet on
-           it rolls, `repaint` in `shoveCart` leaves the magnet's `grip` on the cell that it left.
+         - Claude's observation: a magnet that slides two or more cells on grease leaves behind
+           what it holds, and a magnet shoved one cell takes it along.
+         - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
+           skateboard that cannot move to destroy the load. L28 declares 19 traps and has 11, for
+           the same reason.
          - Five bench rooms declare a `:solve` that an older rules change made stale: MG
            (`magnet.tt`), SB and S2 (`sandbox.tt`), TC (`scratch.tt`) and T25 (`teach.tt`). The
            test "every bench pack still plays the solution it declares" stops at the first one.
