@@ -24,8 +24,6 @@ Origins checked through #0 (never)
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
          - Claude's observation: a pane broken into water, then filled with trash, still refuses
            the raccoon as glass.
-         - Claude's observation: a magnet that slides two or more cells on grease leaves behind
-           what it holds, and a magnet shoved one cell takes it along.
          - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
            skateboard that cannot move to destroy the load. L28 declares 19 traps and has 11, for
            the same reason.

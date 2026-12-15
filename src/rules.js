@@ -1007,13 +1007,26 @@ function closeGap(next, m, at, max, step, mayWalk) {
 }
 
 /**
- * `dx,dy` is how far a shove carried the magnet at `mx,my`. With neither, the call asks the same
- * question of a magnet that did not move, which `settleMagnets` asks of every magnet.
+ * `dx,dy` is how far a shove carried the magnet at `m`, which has moved while what it holds has
+ * not, so its hold is stale by exactly the shove. A shove is only ever along the facing or across it.
+ */
+function carryHold(next, m, dx, dy, step) {
+  const c = cell(next, ...m), k = c.grip, f = DIRS[magnetFace(c.o)];
+  const along = dx * f[0] + dy * f[1], ux = Math.sign(dx), uy = Math.sign(dy);
+  const lag = [m[0] - dx + f[0] * k, m[1] - dy + f[1] * k];
+  const went = along > 0 ? 0 : drawIn(next, lag, ux, uy, Math.abs(dx + dy));
+  if (went) slideBody(next, lag, ux * went, uy * went, step);
+  if (along) c.grip = k - along - went;
+  else if (went < Math.abs(dx + dy)) c.grip = undefined;
+}
+
+/**
+ * `mayWalk` is as for `closeGap`. `settleMagnets` asks this of every magnet.
  *
  * Returns whether it changed anything — a link taken or dropped is board state the account never
  * mentions, so nothing downstream can see it by looking at the step.
  */
-function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
+function magnetResolve(next, mx, my, step, mayWalk = true) {
   if (cell(next, mx, my).grip === CUT) return false;
   let wrote = false;
   const f = DIRS[magnetFace(cell(next, mx, my).o)];
@@ -1021,23 +1034,6 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
   // `grip` says which cell, so this asks after ONE edge and never works out which end of a group it
   // stands on.
   if (holds(cell(next, mx, my))) {
-    const k = cell(next, mx, my).grip;
-    // This runs after the magnet has moved, and what it holds has not moved with it — so the
-    // offset is stale by exactly the shove. A shove is only ever along the facing or across it.
-    const along = dx * f[0] + dy * f[1];
-    const lag = [mx - dx + f[0] * k, my - dy + f[1] * k];   // where the load still stands
-    if (along) {
-      cell(next, mx, my).grip = k - along;
-    } else if (dx || dy) {
-      const oneCell = Math.abs(dx + dy) === 1;
-      if (oneCell && drawIn(next, lag, dx, dy, 1)) {
-        slideBody(next, lag, dx, dy, step);
-        wrote = true;
-      } else {
-        cell(next, mx, my).grip = undefined;
-        wrote = true;
-      }
-    }
     const at = gripTarget(next, mx, my);
     const g = cell(next, mx, my).grip;
     if (g === undefined || !at || g < 1 || g > MAGNET_REACH || !isMetal(cell(next, ...at))
@@ -1045,7 +1041,7 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
       if (holds(cell(next, mx, my))) wrote = true;
       cell(next, mx, my).grip = undefined;
     } else {
-      const [to, drew] = closeGap(next, [mx, my], at, Math.min(2, g - 1), step, !(dx || dy));
+      const [to, drew] = closeGap(next, [mx, my], at, Math.min(2, g - 1), step, mayWalk);
       if (drew) {
         [mx, my] = to;
         if (!isMagnet(cell(next, mx, my).o)) return true;
@@ -1060,10 +1056,10 @@ function magnetResolve(next, mx, my, step, dx = 0, dy = 0) {
   if (!p) return wrote;
   const k = Math.abs(p[0] - mx) + Math.abs(p[1] - my);
   if (repels(cell(next, mx, my).o, cell(next, ...p).o)) {
-    openGap(next, [mx, my], p, k, step, !(dx || dy));
+    openGap(next, [mx, my], p, k, step, mayWalk);
     return wrote;
   }
-  const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, !(dx || dy));
+  const [to, drew] = closeGap(next, [mx, my], p, k - 1, step, mayWalk);
   if (!isMagnet(cell(next, ...to).o)) return true;
   const gap = k - drew;
   if (ridesBoard(cell(next, to[0] + f[0] * gap, to[1] + f[1] * gap))) return wrote || drew > 0;
@@ -1836,12 +1832,15 @@ function pushSlide(ctx) {
 
   const grip = cell(next, tx, ty).grip;
   vacate(cell(next, tx, ty));
+  const rest = shove ? shove.file[0] : at;
+  const keeps = () => isMagnet(o) && cell(next, ...rest).o === o;
+  if (keeps()) {
+    cell(next, ...rest).grip = grip;
+    if (holds(cell(next, ...rest))) carryHold(next, rest, rest[0] - tx, rest[1] - ty, step);
+  }
   const hands = carried && !swallowed && !shove && !halted;
   return handOn(ctx, step, next, hands && opts.trace ? cloneState(next) : null, hands && [at[0] + dx, at[1] + dy], strike => {
-    const rest = shove ? shove.file[0] : at;
-    if (!isMagnet(o) || cell(next, ...rest).o !== o) return;
-    cell(next, ...rest).grip = grip;
-    magnetResolve(next, ...rest, hands ? strike : step, rest[0] - tx, rest[1] - ty);
+    if (keeps()) magnetResolve(next, ...rest, hands ? strike : step, false);
   });
 }
 

@@ -67,14 +67,24 @@ test('what cannot keep pace is let go, and the magnet goes on alone', () => {
   assert.equal(held(after), 0, 'the chain let go');
 });
 
-test('a magnet that slides on grease past an empty skateboard leaves it where it stands', () => {
+test('a magnet that slides on grease past an empty skateboard takes what it holds along', () => {
   const s = S(['--@----', '--qc---', '-------', '-------', '-------', '-------', 'E------'],
     ['-------', '-------', '--%----', '--%----', '-------', '-------', '-------'],
-    ['-------', '-------', '-------', '---PP--', '-------', '-------', '-------']);
+    ['-------', '-------', '-------', 'PP-----', '-------', '-------', '-------']);
   const r = explain(s, 'd', { trace: true });
-  assert.equal(toCart(r.next)[3], '---PP--');
-  assert.equal(toGrid(r.next)[4], '--q----');
-  assert.deepEqual(r.steps.flatMap(st => st.moved).map(m => m.o), [s.cells[1][2].o], 'only the magnet moves');
+  assert.equal(toCart(r.next)[3], 'PP-----');
+  assert.equal(toGrid(r.next)[4], '--qc---');
+  assert.equal(held(r.next), 2);
+  assert.deepEqual(r.steps.map(st => st.moved.map(m => m.o)), [[s.cells[1][2].o, s.cells[1][3].o]]);
+});
+
+test('what a magnet holds is let go where it stops on the slide', () => {
+  const s = S(['--@----', '--qc---', '-------', '---#---', '-------', '-------', 'E------'],
+    ['-------', '-------', '--%----', '--%----', '-------', '-------', '-------']);
+  const next = push(s, 'd');
+  assert.equal(toGrid(next)[2], '---c---');
+  assert.equal(toGrid(next)[4], '--q----');
+  assert.equal(held(next), 0);
 });
 
 test('no hold stays on a cell that its magnet has left', () => {
