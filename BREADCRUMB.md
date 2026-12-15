@@ -17,13 +17,15 @@ Origins checked through #0 (never)
 - [ ] #95 (asked 2026-12-11: "we need to finalize the rules and whatever that means") **Finalize
       the rules.** The first step is to agree what "final" means. Claude's draft, not yet the
       owner's:
-      1. The owner plays every meeting and okays it: the three sandbox rooms
+      1. The owner plays every meeting and okays it: the sandbox rooms
          (`index.html?acts=sandbox.tt`) and the matrix pack (`index.html?acts=matrix.tt`, written
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - Claude's observation: a pane broken into water, then filled with trash, still refuses
-           the raccoon as glass.
+         - Asked again, no answer yet: a bag that a full can tips out onto broken glass lands
+           whole, and a swept bag bursts there. The owner's other glass answers (2026-12-15) are built.
+         - The look of glass in a filled puddle waits for the owner's settings on
+           `art/bench/glass-filled.html`; they go into `FILLED_GLASS_LOOK` (`src/art/glass.js`).
          - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
            skateboard that cannot move to destroy the load. L28 declares 19 traps and has 11, for
            the same reason.
