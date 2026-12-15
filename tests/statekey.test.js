@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateKey, step, TERRAINS, WATER, BRIDGE, OCCUPANTS } from '../src/rules.js';
+import { stateKey, step, TERRAINS, WATER, BRIDGE, GLASS, GLASS_WATER, GLASS_BRIDGE, OCCUPANTS } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
 const board = codes => ({
@@ -23,7 +23,9 @@ test('the key stays one character per cell, so the solver holds long keys cheapl
 
 test('no cell can emit the separator, at any occupant code or terrain', () => {
   const sep = stateKey(board([0]))[1];
-  const lane = t => (t === WATER ? { water: true } : t === BRIDGE ? { bridge: true } : { ter: t });
+  const FLAGS = { [WATER]: { water: true }, [BRIDGE]: { bridge: true },
+    [GLASS_WATER]: { water: true, ter: GLASS }, [GLASS_BRIDGE]: { bridge: true, ter: GLASS } };
+  const lane = t => FLAGS[t] ?? { ter: t };
   for (const o of Object.values(OCCUPANTS).filter(Number.isInteger))
     for (let t = 0; t < TERRAINS; t++) for (const cart of [{}, { cart: 0 }]) {
       const c = { o, ...lane(t), ...cart };
@@ -43,6 +45,11 @@ const S = (grid, water) => toState({ id: 't', grid, water });
 
 test('trash on floor and trash on water are different boards', () => {
   assert.notEqual(stateKey(S(['x@E'])), stateKey(S(['x@E'], ['~--'])));
+});
+
+test('a puddle and a filled cell key apart from the same cells with glass in them', () => {
+  const keys = [...'~=*&+'].map(m => stateKey(S(['-@E'], [`${m}--`])));
+  assert.equal(new Set(keys).size, keys.length);
 });
 
 test('one long couch and two short ones are different boards', () => {

@@ -97,6 +97,8 @@ shipped rooms spell it that way.
 | `%` | grease |
 | `T` | tar |
 | `*` | broken glass |
+| `&` | broken glass in open canal |
+| `+` | broken glass in a filled-in cell |
 | `_` | covered |
 | `O` | sewer grate |
 | `^` `v` `<` `>` | one-way |

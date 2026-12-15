@@ -71,6 +71,7 @@ const FILLED = '=';     // a canal cell somebody filled in: floor, and drawn as 
 // one room.
 const TER_GLYPHS = {
   '%': { ter: GREASE }, 'T': { ter: TAR }, '*': { ter: GLASS }, '_': { ter: COVERED },
+  '&': { water: true, ter: GLASS }, '+': { bridge: true, ter: GLASS },
   'O': { grate: true },
   '^': { oneway: 'u' }, 'v': { oneway: 'd' }, '<': { oneway: 'l' }, '>': { oneway: 'r' },
 };
@@ -401,7 +402,8 @@ export function toCart(s) {
 }
 
 const terGlyph = c =>
-  c.water ? WET : c.bridge ? FILLED
+  c.ter === GLASS && c.water ? '&' : c.ter === GLASS && c.bridge ? '+'
+  : c.water ? WET : c.bridge ? FILLED
   : c.grate ? 'O' : c.oneway !== undefined ? ONEWAY_WRITE[c.oneway]
   : TER_WRITE[c.ter] ?? '-';
 

@@ -8,6 +8,8 @@ import { hash3, mixHex } from './spread.js';
 export const GLASS_LOOK = { seed: 97637, area: 452, big: 7, bigMin: 8, bigMax: 15.5, smallMax: 4, width: 0.5, spread: 7.5, visible: 276,
   glint: 0.35, edge: '#7dafb3', fill: '#97908f', glare: '#f1eccb', dark: '#5f7f88',
   through: { fill: 0.5, edge: 0.3, dark: 1, glare: 0 } };
+/** The look of glass in a cell that trash has filled. `scraps` is how many scraps of trash lie under it. */
+export const FILLED_GLASS_LOOK = { ...GLASS_LOOK, scraps: 6 };
 
 /** The shards of cell (cx, cy), each a list of its pixels in floor pixels, back to front. */
 function pile(cx, cy, look) {

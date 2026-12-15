@@ -147,10 +147,10 @@ export function createSprites({ ctx, cell, pad = Math.max(3, Math.round(cell * 0
     },
 
     // Shards, angular and pale, so it reads as a surface you would not put a foot on.
-    /** `under`: what the glass lies in, 'water', 'tar' or 'grease', or null for bare floor. */
+    /** `under`: what the glass lies in, 'water', 'filled', 'tar' or 'grease', or null for bare floor. */
     glass(x, y, under = null) {
       const x0 = px(x), y0 = px(y);
-      if (under === 'water') api.water(x, y, false); else api.floor(x, y);
+      if (under === 'water' || under === 'filled') api.water(x, y, under === 'filled'); else api.floor(x, y);
       ctx.fillStyle = P.glass; ctx.strokeStyle = P.glassEdge; ctx.lineWidth = 1.5;
       const shard = pts => {
         ctx.beginPath();

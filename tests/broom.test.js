@@ -28,8 +28,16 @@ test('a bag swept onto broken glass bursts where it lands', () => {
   assert.ok(toGrid(s)[0].includes('x'), 'and it left trash behind');
 });
 
-test('a bag anywhere but the head refuses to be swept onto glass', () => {
-  assert.equal(refuse(S(['@r$c---E'], ['---*----']), 'r'), 'glass');
+test('a bag behind the head of a swept line bursts on glass, and the rest of the line moves', () => {
+  const s = push(S(['------', '@r$c--', '-----E'], ['------', '---*--', '------']), 'r');
+  assert.deepEqual(toGrid(s), ['---xx-', '-@rxc-', '---xxE'], 'the can went on a cell, and the bag tore where it landed');
+});
+
+test('a bag that a sweep bursts leaves trash on the glass, and fills the puddle that holds it', () => {
+  const at = mark => push(S(['------', '@r$---', '-----E'], ['------', `---${mark}--`, '------']), 'r');
+  assert.equal(toGrid(at('*'))[1], '-@rxx-');
+  assert.equal(toWater(at('&'))[1], '---+--');
+  assert.equal(toGrid(at('&'))[1], '-@r-x-');
 });
 
 test('on grease each thing in a swept line slides until it is off the slick', () => {

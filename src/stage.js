@@ -126,7 +126,7 @@ export const coverOf = (stage, x, y) => stage.covered.get(handleAt([x, y], COVER
 /** What a thing on cell `c` soaks up or stands in: a key of `SOAKED_LOOK` in art/soaked.js, or null. */
 export const liquidOf = c => (c.water ? 'water' : c.ter === GREASE ? 'grease' : c.ter === TAR ? 'tar' : null);
 /** What a sheet laid on cell `c` lies on that shows: what it soaks up, `'glass'`, or null. */
-const underOf = c => liquidOf(c) ?? (c.ter === GLASS ? 'glass' : null);
+const underOf = c => liquidOf(c) ?? (c.bridge ? 'water' : c.ter === GLASS ? 'glass' : null);
 /** The way a move of (dx, dy) went. */
 const wayOf = (dx, dy) => (!dx && !dy ? null
   : Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy > 0 ? 'd' : 'u'));
@@ -265,7 +265,7 @@ export function applyStep(stage, step, racTo = null, board = null) {
     if (g.effect === 'falls') sp.falls = true;
     else if (g.effect === 'covers') {
       const c = cell(board, sp.tx, sp.ty);
-      sp.covers = true; sp.covering = liquidOf(c); sp.under = underOf(c);
+      sp.covers = true; sp.under = underOf(c); sp.covering = sp.under === 'glass' ? null : sp.under;
     }
     else if (g.effect === 'fills') {
       sp.soaks = true;

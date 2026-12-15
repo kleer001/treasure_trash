@@ -223,8 +223,9 @@ export function createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel:
         if(c.wall){ if(PIXEL) SP.wall(x,y); continue; }
         const laid = clips.groundOn(x,y);
         if(laid){ if(c.water) SP.water(x,y,false); else SP.floor(x,y); laid(); }
-        else if(c.water && c.ter===GLASS) SP.glass(x,y,'water');
+        else if(c.water && c.ter===GLASS) SP.glass(x,y,(filling.get(`${x},${y}`)??0)<1 ? 'water' : 'filled');
         else if(c.water)              SP.water(x,y,false,0,filling.get(`${x},${y}`)??0);
+        else if(c.bridge && c.ter===GLASS) SP.glass(x,y,'filled');
         else if(c.bridge)             SP.water(x,y,true,cellSeed(x,y));
         else if(c.grate)              SP.grate(x,y);
         else if(c.oneway!==undefined) SP.oneway(x,y,c.oneway);

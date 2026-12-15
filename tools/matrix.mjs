@@ -72,6 +72,7 @@ const isCart = g => typeof g === 'object' && g !== null;
 /** Every lane the `:water` mask carries. `-` is the control: the same case on bare floor. */
 export const LANES = {
   dry: '-', canal: '~', filled: '=', grease: '%', tar: 'T', glass: '*', covered: '_',
+  canalglass: '&', filledglass: '+',
   grate: 'O', onewayU: '^', onewayD: 'v', onewayL: '<', onewayR: '>',
 };
 

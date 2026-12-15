@@ -79,7 +79,7 @@ test('a sponge the room sets in water is soaked from the start', () => {
 });
 
 test('a covered cell keeps what lies under its sheet, and keeps it through later presses', () => {
-  for (const [lay, kind] of [['--~---', 'water'], ['--T---', 'tar'], ['--*---', 'glass']]) {
+  for (const [lay, kind] of [['--~---', 'water'], ['--T---', 'tar'], ['--*---', 'glass'], ['--&---', 'water'], ['--+---', 'water']]) {
     const covered = press(S(['@d---E'], null, [lay]), ['r']);
     assert.equal(covered.s.cells[0][2].ter, COVERED, lay);
     assert.equal(coverOf(stageFrom(covered.s, 1, covered.decor), 2, 0), kind, lay);

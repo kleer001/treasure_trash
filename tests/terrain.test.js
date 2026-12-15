@@ -127,6 +127,22 @@ test('the raccoon may not step on broken glass', () => {
   assert.equal(refuse(S(['@--E'], ['-*--']), 'r'), 'glass');
 });
 
+test('glass stays in the puddle it breaks into, and trash that fills the puddle leaves it there', () => {
+  const broke = push(S(['@g---E'], ['--~---']), 'r');
+  assert.equal(toWater(broke)[0], '--&---');
+  const filled = push(S(['@rx--E'], ['---&--']), 'r');
+  assert.equal(toWater(filled)[0], '---+--');
+  assert.equal(refuse(S(['@----E'], ['-+----']), 'r'), 'glass');
+});
+
+test('cardboard covers glass in a puddle and in a filled one, and he walks over it', () => {
+  for (const mark of ['&', '+']) {
+    const s = push(S(['@d---E'], [`--${mark}---`]), 'r');
+    assert.equal(toWater(s)[0], '--_---', mark);
+    assert.ok(explain(s, 'r').ok, mark);
+  }
+});
+
 test('objects rest on broken glass, and he cannot shove one that does', () => {
   const s = S(['@c--E'], ['--*--']);
   const on = push(s, 'r');

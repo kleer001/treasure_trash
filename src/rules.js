@@ -175,15 +175,17 @@ export const cell = (s, x, y) => s.cells[y][x];
 //
 // Only the terrain a move can CHANGE reaches `stateKey`. A static lane cannot differ between two
 // states of the same room, so encoding it would buy nothing.
-export const DRY = 0, WATER = 1, BRIDGE = 2, GREASE = 3, TAR = 4, GLASS = 5, COVERED = 6;
+export const DRY = 0, WATER = 1, BRIDGE = 2, GREASE = 3, TAR = 4, GLASS = 5, COVERED = 6,
+             GLASS_WATER = 7, GLASS_BRIDGE = 8;
 
 // The terrain count, which is also the radix that `stateKey` packs terrain against.
-export const TERRAINS = 7;
+export const TERRAINS = 9;
 
 // `water` and `bridge` keep their own flags, because the level format, the renderer and the
 // pipeline tools read them by name. Every other lane rides in `ter`. One resolver, so no caller
 // has to know which of the two a lane lives in.
-const terrainFrom = (water, bridge, ter) => (water ? WATER : bridge ? BRIDGE : ter ?? DRY);
+const terrainFrom = (water, bridge, ter) =>
+  (water ? (ter === GLASS ? GLASS_WATER : WATER) : bridge ? (ter === GLASS ? GLASS_BRIDGE : BRIDGE) : ter ?? DRY);
 export const terrainOf = c => terrainFrom(c.water, c.bridge, c.ter);
 
 export const isTar = c => c.ter === TAR;
@@ -380,7 +382,7 @@ export function soak(c) {
 const coversOver = c => c.water || c.ter === TAR || c.ter === GLASS;
 export function cover(c) {
   if (!coversOver(c)) return false;
-  c.water = false; c.ter = COVERED;
+  c.water = false; c.bridge = false; c.ter = COVERED;
   return true;
 }
 
@@ -532,6 +534,8 @@ export const leaves = ({ cells, lane = LOOSE_LANE, o = null, ref = null, ...rest
 const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], pushes: [], impact: false, ...over });
 const tells = step => step.moved.length + step.spawned.length + step.gone.length > 0;
 
+const fillsWater = o => (o === TRASH ? { effect: 'fills' } : null);
+
 /**
  * What landing on each lane costs the thing that arrives. Null when the lane holds what lands on
  * it; otherwise the tail of the `gone` entry that says it did not survive, which is what stops
@@ -549,7 +553,9 @@ export const LANDS_ON = {
   [TAR]:     () => null,
   [GLASS]:   () => null,
   [COVERED]: () => null,
-  [WATER]:   o => (o === TRASH ? { effect: 'fills' } : null),
+  [WATER]:   fillsWater,
+  [GLASS_WATER]:  fillsWater,
+  [GLASS_BRIDGE]: () => null,
 };
 
 /**
@@ -1728,11 +1734,6 @@ function pushBroom(ctx) {
   const off = stopsOf(line.length, k, (i, j) =>
     !isGrease(cell(s, front[i][0] + j * dx, front[i][1] + j * dy)) || caught(i, j)).reverse();
   const landings = line.map(([x, y], i) => [x + off[i] * dx, y + off[i] * dy]);
-  for (let i = 0; i < line.length; i++) {
-    const [x, y] = line[i];
-    if (cell(s, x, y).o !== BAG || i === line.length - 1) continue;
-    if (isGlass(cell(s, ...landings[i]))) return { ok: false, reason: 'glass', blame: [landings[i]] };
-  }
 
   const next = cloneState(s);
   const step = mkStep({ moved: [], gone: [] });
@@ -1751,7 +1752,7 @@ function pushBroom(ctx) {
     }
     if (what === BAG && isGlass(cell(next, ...to))) {
       step.gone.push(leaves({ o: BAG, cells: [from] }));
-      for (const [fx, fy] of fan(to[0], to[1], dx, dy)) {
+      for (const [fx, fy] of [to, ...fan(to[0], to[1], dx, dy)]) {
         if (!isOccupiable(next, fx, fy)) continue;
         const taken = takenBy(cell(next, fx, fy), TRASH, 'burst by sweep');
         step.spawned.push(arrives({ o: TRASH, cells: [[fx, fy]], from: to }));
