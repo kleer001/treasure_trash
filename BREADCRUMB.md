@@ -22,8 +22,6 @@ Origins checked through #0 (never)
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - Asked 2026-12-16, no answer yet: whether a push is refused when a can tips a bag, or a bin
-           drops one, onto glass with a thing beside it, as a sweep is.
          - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
            skateboard that cannot move to destroy the load. L28 declares 19 traps and has 11, for
            the same reason.

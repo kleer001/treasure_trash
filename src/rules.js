@@ -1456,7 +1456,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
  * the whole state graph wanting nothing but the last board.
  */
 export function explain(s, dir, opts = {}) {
-  const r = tearOnGlass(s, decide(s, dir, opts), DIRS[dir], opts.trace);
+  const r = tearOnGlass(s, dir, decide(s, dir, opts), opts);
   if (!r.ok) return r;
   let found = false;
   for (let y = 0; y < r.next.rows && !found; y++)
@@ -1564,19 +1564,45 @@ function tearBag(next, at, cells) {
   return step;
 }
 
-const holdsThing = c => c.o !== NONE || isCart(c);
 const liesOnGlass = c => c.o === BAG && isGlass(c) && !isCart(c);
+
+const sameCell = ([ax, ay], [bx, by]) => ax === bx && ay === by;
+
+/** The cell of the can, bin or skateboard that let go of the bag now at `at`, or null when none did. */
+function letGoAt(steps, at, dx, dy) {
+  for (const step of [...steps].reverse()) {
+    const out = step.spawned.find(e => e.o === BAG && sameCell(e.cells[0], at));
+    if (out) return out.from;
+    const off = step.moved.find(m => m.o === BAG && m.parent === null && sameCell(restsOn(m), at));
+    // A skateboard that rolled on as it let go stands one cell past the bag.
+    if (off) return sameCell(off.cells[0], at) ? [at[0] + dx, at[1] + dy] : off.cells[0];
+  }
+  return null;
+}
+
+/** The cells around a bag at `at` whose things would be under its trash, but for what stands on `letGo`. */
+function thingsInFan(s, at, dx, dy, letGo) {
+  const cart = letGo && cell(s, ...letGo).cart;
+  return fan(...at, dx, dy).filter(p => inGrid(s, ...p) && (cell(s, ...p).o !== NONE || isCart(cell(s, ...p)))
+    && !(letGo && (sameCell(p, letGo) || (cart !== undefined && cell(s, ...p).cart === cart))));
+}
 
 // Each tear is a step of its own, because two of them can lay trash on one cell and a step names a
 // cell once. `r.swept` names the cells that a swept line came to: there a bag can take the place of
 // a bag that left, and the two boards read alike.
-function tearOnGlass(s, r, [dx, dy], trace) {
+function tearOnGlass(s, dir, r, opts) {
   if (!r.ok || r.kind !== PUSH) return r;
+  const { trace } = opts, [dx, dy] = DIRS[dir];
   const landed = [];
   for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) {
     if (liesOnGlass(cell(r.next, x, y)) && (!liesOnGlass(cell(s, x, y)) || r.swept?.has(`${x},${y}`)))
       landed.push([x, y]);
   }
+  if (!landed.length) return r;
+  const { steps } = trace ? r : decide(s, dir, { ...opts, trace: true });
+  const hit = landed.flatMap(at => thingsInFan(r.next, at, dx, dy, letGoAt(steps, at, dx, dy)));
+  // The HUD names what stands on a blamed cell before the push.
+  if (hit.length) return { ok: false, reason: 'fan', blame: hit.map(p => cameFrom(steps, p)) };
   for (const at of landed) {
     const next = trace ? cloneState(r.next) : r.next;
     const step = tearBag(next, at, [at, ...fan(...at, dx, dy).filter(p => isVacant(next, p))]);
@@ -1794,11 +1820,6 @@ function pushBroom(ctx) {
   const broken = landings.filter((to, i) => off[i] > 1 && isPaneAt(next, to));
   const r = handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
                    strike => broken.forEach(to => shatter(next, to, to, dx, dy, strike)));
-  const hit = landings.filter(p => liesOnGlass(cell(r.next, ...p)))
-    .flatMap(p => fan(...p, dx, dy)).filter(p => inGrid(s, ...p) && holdsThing(cell(r.next, ...p)));
-  // The HUD names what stands on a blamed cell before the push, so a swept thing is blamed where it stood.
-  const stood = ([x, y]) => line[landings.findIndex(p => p[0] === x && p[1] === y)] ?? [x, y];
-  if (hit.length) return { ok: false, reason: 'fan', blame: hit.map(stood) };
   return { ...r, swept: cellKeys(landings) };
 }
 

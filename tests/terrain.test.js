@@ -155,6 +155,19 @@ test('a bag that lands on broken glass tears open, whatever let it go', () => {
         ['---xx--', '-@-xw#-', '---xx-E']);
 });
 
+test('a push is refused when the trash of a bag it lets go of onto glass would land on a thing', () => {
+  const refused = (name, grid, water, blame, dir = 'r', cart) => {
+    const r = explain(S(grid, water, cart), dir);
+    assert.deepEqual([r.ok, r.reason, r.blame], [false, 'fan', blame], name);
+    assert.deepEqual(explain(S(grid, water, cart), dir, { trace: true }).blame, blame, `${name}: traced`);
+  };
+  refused('tipped out of a can', ['---s-', '@C---', '----E'], ['-----', '---*-', '-----'], [[3, 0]]);
+  refused('tipped, with the thing straight ahead', ['-----', '@C--s', '----E'], ['-----', '---*-', '-----'], [[4, 1]]);
+  refused('dropped behind a bin', ['---c---', '@W---#-', '------E'], ['-------', '---*---', '-------'], [[3, 0]]);
+  refused('fallen off a skateboard', ['-@---', '--$c-', '-----', '-##--', '----E'], ['-----', '--*--', '-%%--', '-----', '-----'],
+          [[3, 1]], 'd', ['-----', '-PP--', '-----', '-----', '-----']);
+});
+
 test('a bag that falls off a skateboard onto glass tears, and none of its trash lands on the raccoon', () => {
   const s = S(['-@---', '--$--', '-----', '-##--', '----E'], ['-----', '--*--', '-%%--', '-----', '-----'],
               ['-----', '-PP--', '-----', '-----', '-----']);
