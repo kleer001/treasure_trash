@@ -1,3 +1,5 @@
+import { CROSSING_LOOK } from '../../../src/art/water.js';
+
 // Settings the trash pages save. The pages share one origin, so a page reads another's by its key.
 
 /** `defaults` with the values saved under `key` laid over them field by field. A saved field that
@@ -48,5 +50,4 @@ export function loadSpread(LOOK) {
 
 export const CROSSING = 'trash-crossing';
 /** The Crossing Edge page's defaults. A scrap count saved under the Trash on Water key is kept. */
-export const crossingDefaults = () => ({ zoom: 6, inside: 3, outside: 4, outlast: 2, curve: 9, pattern: 'speckle', scale: 3,
-  bits: load('trash-water', { bits: 24 }).bits });
+export const crossingDefaults = () => ({ zoom: 6, ...CROSSING_LOOK, bits: load('trash-water', { bits: CROSSING_LOOK.bits }).bits });

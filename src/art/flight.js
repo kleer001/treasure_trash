@@ -3,7 +3,7 @@ import { explain, TRASH, cell, DIRS } from '../rules.js';
 import { toState } from '../format.js';
 import { cellSeed } from '../stage.js';
 import { mulberry32 } from '../rng.js';
-import { settle, drawPile, SHADOW, ORDER } from './pile.js';
+import { settle, drawTrash as drawPieces, SHADOW } from './pile.js';
 import { spreadPiles, hash, BAYER } from './spread.js';
 import { arc } from './timing.js';
 import { wallTile } from './room.js';
@@ -161,17 +161,7 @@ export function createFlight({ T, A, STYLE, OBJ }) {
     drawAirborne(ctx, flying);
   }
 
-  function drawTrash(ctx, B, list) {
-    if (B.wrap === 'cell') {
-      for (const [x, y] of B.cells) {
-        const own = list.filter(q => q.cx === x && q.cy === y).map(q => q.p);
-        if (own.length) drawPile(ctx, T, { pieces: own }, x * C, y * C, STYLE);
-      }
-    } else if (list.length) {
-      const world = list.map(q => ({ ...q.p, x: q.p.x + q.cx * C, y: q.p.y + q.cy * C }));
-      drawPile(ctx, T, { pieces: world.sort((a, b) => ORDER[a.layer] - ORDER[b.layer]) }, 0, 0, STYLE);
-    }
-  }
+  const drawTrash = (ctx, B, list) => drawPieces(ctx, T, STYLE, { ...B, C }, list);
   function ground(ctx, B) {
     ctx.fillStyle = FLOOR; ctx.fillRect(0, 0, B.W, B.W);
     ctx.fillStyle = SEAM;

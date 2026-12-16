@@ -8,8 +8,8 @@ import { hash3, mixHex } from './spread.js';
 export const GLASS_LOOK = { seed: 97637, area: 452, big: 7, bigMin: 8, bigMax: 15.5, smallMax: 4, width: 0.5, spread: 7.5, visible: 276,
   glint: 0.35, edge: '#7dafb3', fill: '#97908f', glare: '#f1eccb', dark: '#5f7f88',
   through: { fill: 0.5, edge: 0.3, dark: 1, glare: 0 } };
-/** The look of glass in a cell that trash has filled. `scraps` is how many scraps of trash lie under it. */
-export const FILLED_GLASS_LOOK = { ...GLASS_LOOK, scraps: 6 };
+/** The look of glass in a cell that trash has filled. `mix` goes from 0, all the trash under the glass, to 1, all of it on top. */
+export const FILLED_GLASS_LOOK = { ...GLASS_LOOK, mix: 0.4 };
 
 /** The shards of cell (cx, cy), each a list of its pixels in floor pixels, back to front. */
 function pile(cx, cy, look) {
@@ -46,38 +46,46 @@ const inside = (poly, x, y) => {
   return c;
 };
 
-/** The shards of the pile cell (cx, cy) drops, back to front, each a list of [x, y, colour, part] in floor
- *  pixels, `part` a colour key of `look`. `has(x, y)` says whether a cell is glass. */
+/** The shards of the pile cell (cx, cy) drops, back to front, each a list of [x, y, colour, part, height] in floor
+ *  pixels, `part` a colour key of `look` and `height` the shard's own, 0 to 1. `has(x, y)` says whether a cell is glass. */
 export function glassShards(cx, cy, has, look) {
-  const rnd = mulberry32(hash3(cx, cy, look.seed + 1));
+  const rnd = mulberry32(hash3(cx, cy, look.seed + 1)), rndHeight = mulberry32(hash3(cx, cy, look.seed + 2));
   return pile(cx, cy, look).map(shard => {
     const own = new Set(shard.map(([x, y]) => x * 100003 + y));
     const at = (x, y) => own.has(x * 100003 + y);
-    const lit = rnd() < look.glint, out = [];
+    const lit = rnd() < look.glint, height = rndHeight(), out = [];
     for (const [x, y] of shard) {
       if (!has(Math.floor(x / C), Math.floor(y / C))) continue;
       let part = 'fill';
       if (!at(x - 1, y) || !at(x, y - 1)) part = lit ? 'glare' : 'edge';
       else if (!at(x + 1, y) || !at(x, y + 1)) part = 'dark';
       if (shard.length <= 2) part = lit ? 'glare' : 'edge';
-      out.push([x, y, look[part], part]);
+      out.push([x, y, look[part], part, height]);
     }
     return out;
   });
 }
 
-/** Shard pixels `px` from `glassShards` as they show over the ground, `below(x, y)` the ground's colour at each. */
-export const seenOver = (px, below, look) => px.map(([x, y, c, part]) => [x, y, mixHex(c, below(x, y), look.through[part]), part]);
+/** The pixels of `px` that no later one covers. */
+const topmost = px => [...new Map(px.map(p => [p[0] * 100003 + p[1], p])).values()];
 
-/** The pixels of the glass in cell (cx, cy), as [x, y, colour, part] within the cell. `below(x, y)`, when given,
- *  is the colour of the ground at floor pixel (x, y). */
+/** Those of the shard pixels `px` from `glassShards`, back to front, that show over the ground, in the colours they show.
+ *  `below(x, y)` is the ground at each, as [colour, the height of the scrap of trash there or undefined]. */
+export const seenOver = (px, below, look) => topmost(px).flatMap(([x, y, c, part, height]) => {
+  const [under, scrap] = below(x, y);
+  return scrap !== undefined && scrap + look.mix > height + 1 - look.mix ? []
+    : [[x, y, mixHex(c, under, look.through[part]), part, height]];
+});
+
+/** The pixels of the glass in cell (cx, cy), as `glassShards` gives them but within the cell. `below`, when given,
+ *  is the ground as `seenOver` reads it. */
 export function glassCell(cx, cy, has, look, below = null) {
-  const x0 = cx * C, y0 = cy * C, paint = new Map();
+  const x0 = cx * C, y0 = cy * C, shards = [];
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
     if (has(cx + dx, cy + dy))
-      for (const shard of glassShards(cx + dx, cy + dy, has, look)) for (const p of shard) paint.set(p[0] * 100003 + p[1], p);
+      shards.push(...glassShards(cx + dx, cy + dy, has, look).flat());
   const px = [];
-  for (const [x, y, c, part] of below ? seenOver([...paint.values()], below, look) : paint.values())
-    if (x >= x0 && x < x0 + C && y >= y0 && y < y0 + C) px.push([x - x0, y - y0, c, part]);
+  for (const [x, y, ...rest] of below ? seenOver(shards, below, look) : topmost(shards))
+    if (x >= x0 && x < x0 + C && y >= y0 && y < y0 + C) px.push([x - x0, y - y0, ...rest]);
   return px;
 }

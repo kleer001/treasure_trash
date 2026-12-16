@@ -243,3 +243,17 @@ export function drawPile(ctx, T, pile, ox, oy, { outline = 'pile', shadow = 'bas
     for (const [px, py, col] of s.px) dot(x0 + px, y0 + py, col);
   }
 }
+
+/** Draws the pieces `list`, each `{ cx, cy, p }` with piece `p` of cell (cx, cy)'s pile. With `wrap` 'cell' each of `cells`
+ *  is drawn as a pile of its own; otherwise all the pieces are one pile. */
+export function drawTrash(ctx, T, STYLE, { C, wrap, cells }, list) {
+  if (wrap === 'cell') {
+    for (const [x, y] of cells) {
+      const own = list.filter(q => q.cx === x && q.cy === y).map(q => q.p);
+      if (own.length) drawPile(ctx, T, { pieces: own }, x * C, y * C, STYLE);
+    }
+  } else if (list.length) {
+    const world = list.map(q => ({ ...q.p, x: q.p.x + q.cx * C, y: q.p.y + q.cy * C }));
+    drawPile(ctx, T, { pieces: world.sort((a, b) => ORDER[a.layer] - ORDER[b.layer]) }, 0, 0, STYLE);
+  }
+}

@@ -53,10 +53,11 @@
 import { embed, setPress, sceneMs, pressLength, raccoon, raccoonOver, raccoonSprite, blit } from './trash/embed.js';
 import { explain, cell, BAG, TRASH } from '../../src/rules.js';
 import { toState } from '../../src/format.js';
-import { createTrash, settle, ORDER } from '../../src/art/pile.js';
+import { createTrash } from '../../src/art/pile.js';
 import { createFlight, C, KEYS, TEAR } from '../../src/art/flight.js';
-import { spreadPiles, hash } from '../../src/art/spread.js';
-import { canal, soaked } from '../../src/art/water.js';
+import { hash } from '../../src/art/spread.js';
+import { canal } from '../../src/art/water.js';
+import { layTrash, wetPixels } from '../../src/art/wetPile.js';
 import { load, loadSpread, save as store, SPREAD, FLIGHT, flightDefaults, SHADE, shadowDefaults, CROSSING, crossingDefaults } from './trash/settings.js';
 
 const KEY = 'trash-water';
@@ -68,15 +69,15 @@ const SLIDERS = {
   hold: ['Hold the last frame', 100, 2000, 50, v => `${v} ms`],
 };
 const DIRS = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
-const LIGHT = '#7dafb3', SHINE = '#f1eccb', WET_SHADOW = '#2b2d55';
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const LIGHT = '#7dafb3', SHINE = '#f1eccb';
 
 const [A, D, LOOK] = await Promise.all(['../../src/art/assets.json', '../../src/art/items.json', '../../src/art/look.json'].map(f => fetch(f).then(r => r.json())));
 const ui = load(KEY, { dir: 'r', room: 'open', canal: 'across', playing: true, speed: 100, zoom: 4, fps: 30,
   splash: 360, ring: 5, soak: 500, pack: 500, hold: 700 });
 const save = () => store(KEY, ui);
 const T = createTrash(D, { accents: LOOK.accents, diagonals: LOOK.diagonals });
-const F = createFlight({ T, A, STYLE: { outline: LOOK.outline, shadow: LOOK.shadow }, OBJ: { [BAG]: A.bag } });
+const STYLE = { outline: LOOK.outline, shadow: LOOK.shadow };
+const F = createFlight({ T, A, STYLE, OBJ: { [BAG]: A.bag } });
 let S = loadSpread(LOOK);                                   // the Trash Spread page's settings; its B panel lays the piles
 let FL = load(FLIGHT, flightDefaults(LOOK));                // the Landing Bench's flight
 let CAST = load(SHADE, shadowDefaults(LOOK)).cast;          // the Shadow Bench's shadow
@@ -86,7 +87,6 @@ const canvasOf = side => { const c = document.createElement('canvas'); c.width =
 const pixels = (c, W) => c.getContext('2d').getImageData(0, 0, W, W).data;
 function differ(a, b) { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n; }
 const clamp = v => Math.max(0, Math.min(1, v));
-const hex = (d, i) => '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
 
 function setup() {
   const [dx, dy] = DIRS[ui.dir], N = ui.room === 'walled' ? 5 : 7, b = (N - 1) / 2, [px, py] = [-dy, dx];
@@ -108,16 +108,7 @@ function setup() {
     if (kind(x, y) === 'trash') { cells.push([x, y]); dry.push([x, y]); }
     if (kind(x, y) === 'filled') { cells.push([x, y]); filled.push([x, y]); }
   }
-  const piles = spreadPiles(T, 'edges', S.edges, { C, W: N, H: N, cells, isTrash: (x, y) => ['trash', 'filled'].includes(kind(x, y)), seed: S.seed, hues: S.hues });
-  for (const [k, pile] of piles) {
-    const [cx, cy] = k.split(',').map(Number), own = kind(cx, cy), floor = own === 'trash';
-    piles.set(k, settle(T, pile, (x, y) => {
-      const at = kind(Math.floor((cx * C + x) / C), Math.floor((cy * C + y) / C));
-      return floor ? !['trash', 'floor'].includes(at) : at !== 'filled';
-    }));
-  }
-  const isFilled = (x, y) => filled.some(([a, c]) => a === x && c === y);
-  const pieces = cells.flatMap(([x, y]) => (piles.get(`${x},${y}`)?.pieces ?? []).map((p, i) => ({ cx: x, cy: y, i, p, wet: isFilled(x, y) })));
+  const pieces = layTrash(T, S, { C, W: N, H: N, cells, kind });
   const spawned = r.steps[0].spawned.filter(e => e.o === TRASH);
   const middle = { x: b * C + C / 2, y: b * C + C - 1 - A.bag.h / 2 };
   const canalPx = [...canal(T, N, C, (x, y) => ({ filled: 'crossing', water: 'water' })[kind(x, y)], EDGE)].map(([k, p]) => {
@@ -151,23 +142,7 @@ function drawCanal(ctx, since) {
 
 /** The pieces `list` that lie in filled cells, each `soak(q)` of the way soaked. */
 function drawWet(ctx, list, soak) {
-  if (!list.length) return;
-  const off = canvasOf(B.W), g = off.getContext('2d');
-  F.drawTrash(g, { wrap: B.wrap, cells: B.filled }, list);
-  const order = B.wrap === 'cell' ? B.filled.flatMap(([x, y]) => list.filter(q => q.cx === x && q.cy === y))
-    : [...list].sort((a, b) => ORDER[a.p.layer] - ORDER[b.p.layer]);
-  const owner = new Map();
-  for (const q of order) { const s = T.sprite(q.p.name, q.p.alt, q.p.turn); for (const [x, y] of s.px) owner.set(`${q.cx * C + q.p.x + x},${q.cy * C + q.p.y + y}`, q); }
-  const d = g.getImageData(0, 0, B.W, B.W).data;
-  for (let y = 0; y < B.W; y++) for (let x = 0; x < B.W; x++) {
-    const i = (y * B.W + x) * 4;
-    if (!d[i + 3]) continue;
-    const q = owner.get(`${x},${y}`);
-    let col = hex(d, i);
-    if (!q) col = WET_SHADOW;
-    else { const u = soak(q); if (u >= 1 || u * 16 > BAYER[(y & 3) * 4 + (x & 3)] + 0.5) col = soaked(col); }
-    ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1);
-  }
+  for (const [x, y, col] of wetPixels(T, STYLE, { C, wrap: B.wrap, cells: B.filled }, list, soak)) { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); }
 }
 
 function rings(ctx, list, since, open) {

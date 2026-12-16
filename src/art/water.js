@@ -40,21 +40,22 @@ export function soaked(hex) {
   return SOAKS.get(hex);
 }
 
-/** Returns the pixels of the crossing that trash has packed water cell (cx, cy) into, in px from the board's top-left. */
-export function crossing(T, cx, cy, C, wet, bits) {
+/** Returns the pixels of the crossing that trash has packed water cell (cx, cy) into, in px from the board's top-left,
+ *  as [x, y, colour, height]. `height` is the own height of the scrap there, 0 to 1, or undefined. */
+function crossing(T, cx, cy, C, wet, bits) {
   const { inside, rim } = outline(cx, cy, C, wet), rnd = mulberry32(hash(cx, cy, 21)), choose = chooser(T, rnd);
-  const at = new Map();
-  for (let y = 0; y < C; y++) for (let x = 0; x < C; x++) if (inside(x, y)) at.set(`${x},${y}`, rim(x, y) ? EDGE : SLUDGE);
+  const at = new Map(), rndHeight = mulberry32(hash(cx, cy, 22));
+  for (let y = 0; y < C; y++) for (let x = 0; x < C; x++) if (inside(x, y)) at.set(`${x},${y}`, [rim(x, y) ? EDGE : SLUDGE]);
   const side = Math.ceil(Math.sqrt(bits)), step = C / side;
   for (let i = 0; i < bits; i++) {
-    const p = choose(rnd() < 0.75 ? 'bit' : 'mid'), s = T.sprite(p.name, p.alt, p.turn);
+    const p = choose(rnd() < 0.75 ? 'bit' : 'mid'), s = T.sprite(p.name, p.alt, p.turn), height = rndHeight();
     const x0 = Math.round((i % side + rnd()) * step - s.w / 2), y0 = Math.round((Math.floor(i / side) + rnd()) * step - s.h / 2);
     for (const [px, py, col] of s.px) {
       const k = `${x0 + px},${y0 + py}`;
-      if (at.has(k) && !rim(x0 + px, y0 + py)) at.set(k, soaked(col));
+      if (at.has(k) && !rim(x0 + px, y0 + py)) at.set(k, [soaked(col), height]);
     }
   }
-  return [...at].map(([k, col]) => { const [x, y] = k.split(',').map(Number); return [cx * C + x, cy * C + y, col]; });
+  return [...at].map(([k, seen]) => { const [x, y] = k.split(',').map(Number); return [cx * C + x, cy * C + y, ...seen]; });
 }
 
 /** A threshold in [0, 1) at board pixel (x, y): ordered 'dither', soft 'noise' blobs `look.scale`
@@ -62,33 +63,42 @@ export function crossing(T, cx, cy, C, wet, bits) {
 const threshold = (look, x, y) => look.pattern === 'dither' ? (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16
   : look.pattern === 'speckle' ? hash(x, y, 41) / 4294967296 : noise(43, x, y, look.scale);
 
-/** Returns every pixel of the water and crossing cells of an N×N board, keyed 'x,y' from its top-left. Each value has `water`, its colour as open water. `packed` is its colour where a crossing reaches it, or null. `owner` is the crossing cell that reaches it, or null. `kind(x, y)` is 'water', 'crossing' or dry. */
-export function canal(T, N, C, kind, look) {
+/** How the trash packed into water meets the open water beside it, and `bits`, the scraps packed into each cell. */
+export const CROSSING_LOOK = { inside: 3, outside: 4, outlast: 2, curve: 9, pattern: 'speckle', scale: 3, bits: 24 };
+
+/** Returns every pixel of water or crossing cell (cx, cy), as `{ x, y, water, packed, height, owner }` in px from the board's top-left. `water` is its colour as open water. `packed` is its colour where a crossing reaches it, or null, and `height` is as `crossing` gives it. `owner` is the crossing cell that reaches it, or null. `kind(x, y)` is 'water', 'crossing' or dry. */
+export function canalCell(T, cx, cy, C, kind, look) {
   const wet = (x, y) => kind(x, y) === 'water' || kind(x, y) === 'crossing';
   const seams = [];
-  for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) if (kind(cx, cy) === 'crossing')
-    for (const [dx, dy] of N4) if (kind(cx + dx, cy + dy) === 'water') {
-      const x = (cx + (dx > 0)) * C, y = (cy + (dy > 0)) * C;
-      seams.push({ cell: [cx, cy], x0: dx ? x : cx * C, x1: dx ? x : (cx + 1) * C, y0: dy ? y : cy * C, y1: dy ? y : (cy + 1) * C });
+  for (let sy = cy - 1; sy <= cy + 1; sy++) for (let sx = cx - 1; sx <= cx + 1; sx++) if (kind(sx, sy) === 'crossing')
+    for (const [dx, dy] of N4) if (kind(sx + dx, sy + dy) === 'water') {
+      const x = (sx + (dx > 0)) * C, y = (sy + (dy > 0)) * C;
+      seams.push({ cell: [sx, sy], x0: dx ? x : sx * C, x1: dx ? x : (sx + 1) * C, y0: dy ? y : sy * C, y1: dy ? y : (sy + 1) * C });
     }
   const width = look.inside + look.outside;
   /** How surely a pixel `d` px inside a crossing (outside it when negative) is packed. */
   const reach = d => (width ? clamp((d + look.outside) / width, 0, 1) : d > 0 ? 1 : 0) ** (look.curve / 10);
-  const px = new Map();
-  for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) {
-    if (!wet(cx, cy)) continue;
-    const own = kind(cx, cy) === 'crossing', { rim } = outline(cx, cy, C, wet);
-    const mat = new Map(crossing(T, cx, cy, C, wet, look.bits).map(([x, y, col]) => [`${x},${y}`, col]));
-    for (const [x, y, col] of puddle(cx, cy, C, wet)) {
-      let near = Infinity, owner = own ? [cx, cy] : null;
-      for (const s of seams) {
-        const d = Math.hypot(Math.max(s.x0 - x - 0.5, 0, x + 0.5 - s.x1), Math.max(s.y0 - y - 0.5, 0, y + 0.5 - s.y1));
-        if (d < near) { near = d; if (!own) owner = s.cell; }
-      }
-      const k = `${x},${y}`, m = mat.get(k), d = (own ? near : -near) + (m === SLUDGE ? 0 : look.outlast);
-      const packed = rim(x - cx * C, y - cy * C) || !owner ? (own ? m : null) : reach(d) > threshold(look, x, y) ? m : null;
-      px.set(k, { water: col, packed, owner });
+  const own = kind(cx, cy) === 'crossing', open = puddle(cx, cy, C, wet);
+  if (!own && !seams.length) return open.map(([x, y, water]) => ({ x, y, water, packed: null, owner: null }));
+  const { rim } = outline(cx, cy, C, wet);
+  const mat = new Map(crossing(T, cx, cy, C, wet, look.bits).map(([x, y, ...seen]) => [`${x},${y}`, seen]));
+  return open.map(([x, y, water]) => {
+    let near = Infinity, owner = own ? [cx, cy] : null;
+    for (const s of seams) {
+      const d = Math.hypot(Math.max(s.x0 - x - 0.5, 0, x + 0.5 - s.x1), Math.max(s.y0 - y - 0.5, 0, y + 0.5 - s.y1));
+      if (d < near) { near = d; if (!own) owner = s.cell; }
     }
-  }
+    const [m, height] = mat.get(`${x},${y}`), d = (own ? near : -near) + (m === SLUDGE ? 0 : look.outlast);
+    const packed = rim(x - cx * C, y - cy * C) || !owner ? (own ? m : null) : reach(d) > threshold(look, x, y) ? m : null;
+    return { x, y, water, packed, height, owner };
+  });
+}
+
+/** Returns the pixels `canalCell` gives for each cell of an N×N board, keyed 'x,y'. */
+export function canal(T, N, C, kind, look) {
+  const px = new Map();
+  for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++)
+    if (kind(cx, cy) === 'water' || kind(cx, cy) === 'crossing')
+      for (const p of canalCell(T, cx, cy, C, kind, look)) px.set(`${p.x},${p.y}`, p);
   return px;
 }

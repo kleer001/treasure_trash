@@ -10,8 +10,9 @@ import { createJugTip, bakedJug } from './art/jugTip.js';
 import { createBagRip } from './art/bagRip.js';
 import { createBoxTip } from './art/boxTip.js';
 import { paneShatter } from './art/paneShatter.js';
-import { puddle, crossing, outline } from './art/water.js';
+import { CROSSING_LOOK, canalCell, outline } from './art/water.js';
 import { REST, afloat } from './art/afloat.js';
+import { layTrash, wetPixels } from './art/wetPile.js';
 import { meets } from './art/solid.js';
 import { wake, wakeEnd } from './art/wake.js';
 import { SKATEBOARD } from './art/skateboard.js';
@@ -66,17 +67,40 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   /** What cell `c` lies in: 'water', 'filled', 'tar' or 'grease', or null for bare floor. */
   const groundOf = c => liquidOf(c) ?? (c.bridge ? 'filled' : liquidOf({ ter: c.glassIn }));
   const glassLookOn = under => (under === 'filled' ? FILLED_GLASS_LOOK : GLASS_LOOK);
-  const SCRAPS = 6;                  // packed into a filled cell
-  /** The pixels, in room px, that `under` (water, filled, tar or grease) draws over cell (x, y)'s floor; none for null.
-   *  `has(x, y)` says which cells hold the same. */
-  const groundPx = (x, y, under, has = GROUND_HAS[under], scraps = SCRAPS) => !under ? []
-    : under === 'water' ? puddle(x, y, C, has)
-    : under === 'filled' ? crossing(T, x, y, C, has, scraps)
-    : slickCell(x, y, has, LOOKS[under]).map(([a, b, c]) => [x * C + a, y * C + b, c]);
-  /** The colour at each room px of ground pixels `px` laid on the floor. */
+  const canalPx = (cx, cy, own, has) => {
+    const kind = (x, y) => (x === cx && y === cy ? own : !has(x, y) ? null
+      : inGrid(board, x, y) && cell(board, x, y).bridge ? 'crossing' : 'water');
+    return canalCell(T, cx, cy, C, kind, CROSSING_LOOK).map(p => (p.packed ? [p.x, p.y, p.packed, p.height] : [p.x, p.y, p.water]));
+  };
+  /** The soaked pile in filled cell (cx, cy). The piles beside it can lie into the cell, so they are laid with it. */
+  const pileIn = (cx, cy) => {
+    const filled = (x, y) => (x === cx && y === cy) || (inGrid(board, x, y) && cell(board, x, y).bridge);
+    const cells = [-1, 0, 1].flatMap(b => [-1, 0, 1].map(a => [cx + a, cy + b])).filter(([x, y]) => filled(x, y));
+    const list = layTrash(T, LOOK.spread, { C, W: board.cols, H: board.rows, cells, kind: (x, y) => (filled(x, y) ? 'filled' : 'floor') });
+    return wetPixels(T, STYLE, { C, wrap: LOOK.spread.wrap, cells }, list).filter(([x, y]) => Math.floor(x / C) === cx && Math.floor(y / C) === cy);
+  };
+  const slickPx = look => (x, y, has) => slickCell(x, y, has, look).map(([a, b, c]) => [x * C + a, y * C + b, c]);
+  /** What each ground draws over cell (x, y)'s floor, in room px. `has(x, y)` says which cells hold the same. */
+  const GROUND = {
+    water: (x, y, has) => canalPx(x, y, 'water', has),
+    filled: (x, y, has) => [...canalPx(x, y, 'crossing', has), ...pileIn(x, y)],
+    tar: slickPx(LOOKS.tar),
+    grease: slickPx(LOOKS.grease),
+  };
+  // A frame draws the same board's ground again, so each cell's is worked out once for each board.
+  let grounds = new Map(), groundsOf = null;
+  const groundPx = (x, y, under, has = GROUND_HAS[under]) => {
+    if (!under) return [];
+    if (has !== GROUND_HAS[under]) return GROUND[under](x, y, has);
+    if (groundsOf !== board) { grounds = new Map(); groundsOf = board; }
+    const id = `${under}/${x},${y}`;
+    if (!grounds.has(id)) grounds.set(id, GROUND[under](x, y, has));
+    return grounds.get(id);
+  };
+  /** The ground at each room px, as `seenOver` reads it, of ground pixels `px` laid on the floor. */
   const belowOf = px => {
-    const at = new Map(px.map(([a, b, c]) => [`${a},${b}`, c]));
-    return (a, b) => at.get(`${a},${b}`) ?? ((a + 1) % C === 0 || (b + 1) % C === 0 ? SEAM : FLOOR);
+    const at = new Map(px.map(([a, b, ...seen]) => [`${a},${b}`, seen]));
+    return (a, b) => at.get(`${a},${b}`) ?? [(a + 1) % C === 0 || (b + 1) % C === 0 ? SEAM : FLOOR];
   };
 
   const P = v => Math.round(v * C);
@@ -216,7 +240,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     /** `under`: what the glass lies in, 'water', 'filled', 'tar' or 'grease', or null for bare floor; by default the board's.
      *  `has(x, y)` says which cells hold the same. `look` is the look of the glass. */
     glass(x, y, under = groundOf(cell(board, x, y)), has = GROUND_HAS[under], look = glassLookOn(under)) {
-      const ground = groundPx(x, y, under, has, look.scraps);
+      const ground = groundPx(x, y, under, has);
       this.floor(x, y); put(ground, 0, 0);
       put(glassCell(x, y, lane(GLASS), look, belowOf(ground)), P(x), P(y));
     },
@@ -278,7 +302,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
       const [x, y] = spec.to, look = glassLookOn(groundOf(cell(board, x, y)));
       const clip = paneShatter({ ...spec, look });
       const ground = f => {
-        const kind = groundOf(cell(board, x, y)), under = groundPx(x, y, kind, GROUND_HAS[kind], look.scraps);
+        const kind = groundOf(cell(board, x, y)), under = groundPx(x, y, kind);
         put(under, 0, 0);
         put(seenOver(clip.ground(f), belowOf(under), look), 0, 0);
       };

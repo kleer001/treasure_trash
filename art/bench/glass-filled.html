@@ -17,7 +17,7 @@ import { load, save } from './trash/settings.js';
 import { el, bind, sliders, resetAll, zoom, autosaver } from './trash/knobs.js';
 
 const KEY = 'trash-glass-filled', $ = id => document.getElementById(id);
-const D = { scraps: LOOK.scraps, amount: 100, big: LOOK.big, spread: LOOK.spread, ...LOOK.through, zoom: 5 }, s = load(KEY, D);
+const D = { mix: LOOK.mix, zoom: 5 }, s = load(KEY, D);
 // The filled puddle, the same with glass, the puddle with glass; then a row of filled ones with glass.
 const grid = ['@-----E', '-------', '-------', '-------', '-------'];
 const water = ['-------', '-=-+-&-', '-------', '--+++--', '-------'];
@@ -30,8 +30,7 @@ const S = createPixelSprites({ ctx: src.getContext('2d'), art });
 S.setBoard(board);
 
 function draw() {
-  const look = { ...LOOK, scraps: s.scraps, big: s.big, spread: s.spread, area: LOOK.area * s.amount / 100, visible: LOOK.visible * s.amount / 100,
-    through: { fill: s.fill, edge: s.edge, dark: s.dark, glare: s.glare } };
+  const look = { ...LOOK, mix: s.mix };
   board.cells.forEach((row, y) => row.forEach((c, x) => {
     if (c.bridge && c.ter !== undefined) S.glass(x, y, 'filled', undefined, look);
     else if (c.bridge) S.water(x, y, true);
@@ -48,19 +47,8 @@ function draw() {
 const side = $('side');
 const change = () => { save(KEY, s); draw(); autosave(); };
 const b = bind(s, D, change);
-sliders(side, 'trash', [
-  ['scraps', 'scraps of trash', 0, 40, 1, 'How many scraps of trash lie under the glass. 0 leaves only the grey sludge.'],
-], b);
-sliders(side, 'glass', [
-  ['amount', 'amount of glass', 0, 200, 5, 'How much glass lies in the trash, in percent. 100 is as much as on bare floor. 0 shows almost no glass.'],
-  ['big', 'big shards', 0, 16, 1, 'How many big shards lie in the cell. 0 leaves only small splinters.'],
-  ['spread', 'spread of the glass', 1, 14, 0.5, 'How far the shards lie from the middle, in pixels. 1 keeps them in a small heap.'],
-], b);
-sliders(side, 'trash showing through', [
-  ['fill', 'flat face', 0, 1, 0.01, 'How much of the trash shows through the flat face of each shard. 1 shows only the trash. 0 shows only the glass colour.'],
-  ['edge', 'lit edge', 0, 1, 0.01, 'How much of the trash shows through the lit edge of each shard. 1 shows only the trash. 0 shows only the edge colour.'],
-  ['dark', 'shadow edge', 0, 1, 0.01, 'How much of the trash shows through the shaded edge of each shard. 1 shows only the trash. 0 shows only the shadow colour.'],
-  ['glare', 'glint', 0, 1, 0.01, 'How much of the trash shows through the bright glints. 1 shows only the trash. 0 keeps the glint at full brightness.'],
+sliders(side, 'trash and glass', [
+  ['mix', 'trash over glass', 0, 1, 0.01, 'How much of the trash lies over the glass. 1 puts all the trash on top. 0 puts all the trash behind the glass.'],
 ], b);
 side.append(el('div', { className: 'group', textContent: 'view' }));
 zoom(side, b);
