@@ -22,8 +22,8 @@ Origins checked through #0 (never)
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - The look of glass in a filled puddle waits for the owner's settings on
-           `art/bench/glass-filled.html`; they go into `FILLED_GLASS_LOOK` (`src/art/glass.js`).
+         - Asked 2026-12-16, no answer yet: whether a push is refused when a can tips a bag, or a bin
+           drops one, onto glass with a thing beside it, as a sweep is.
          - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
            skateboard that cannot move to destroy the load. L28 declares 19 traps and has 11, for
            the same reason.
@@ -170,7 +170,7 @@ shortest-solve count and trap count.
 
 Node and Playwright Firefox (`/home/menser/.npm/_npx/e41f203b7505f1fb/node_modules/playwright/index.js`),
 never the Playwright MCP. The dev server is on port 8000. Route `**/notes` to 204. Open
-`index.html?debug&pixel`, press Escape four times, then `__tt.goto`, `__tt.walk`, `__tt.grid`. A
+`index.html?debug`, press Escape four times, then `__tt.goto`, `__tt.walk`, `__tt.grid`. A
 room with `:arm on` needs two presses per shove.
 
 ### Governance

@@ -27,8 +27,8 @@ import { createWinWipe, WIPE } from './winWipe.js';
 import { createMotion } from './motion.js';
 import { stageFrom } from './stage.js';
 
-// `?pixel` draws the board in the pixel art, one canvas pixel to an art pixel, scaled up whole.
-const PIXEL = new URLSearchParams(location.search).has('pixel');
+// The pixel art is one canvas pixel to an art pixel, scaled up whole. `?plain` draws the placeholder shapes.
+const PIXEL = !new URLSearchParams(location.search).has('plain');
 const CS = PIXEL ? PIXEL_CELL : 76, PAD=9;
 // The animation clock, in ms. `?debug` can hold it and step it a frame at a time.
 let heldMs = null;

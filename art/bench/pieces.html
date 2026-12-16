@@ -88,7 +88,7 @@ const room = () => ROOMS.find(r => r.piece === piece().id && r.act === action() 
 
 // ---- the game in the frame ----
 const frame = document.getElementById('game');
-await new Promise(done => { frame.onload = done; frame.src = '../../index.html?pixel&debug&acts=gallery.tt'; });
+await new Promise(done => { frame.onload = done; frame.src = '../../index.html?debug&acts=gallery.tt'; });
 const win = frame.contentWindow;
 for (let k = 0; !win.__tt; k++) { if (k > 400) throw new Error('the game gives no probe'); await new Promise(r => setTimeout(r, 25)); }
 // The probe is up before the packs have loaded: ready once it can name the room.
@@ -166,7 +166,7 @@ function bar() {
   document.getElementById('play').textContent = ui.playing ? 'pause' : 'play';
   document.getElementById('speed-read').textContent = `${ui.speed}%`;
   document.getElementById('zoom-read').textContent = `${ui.zoom}×`;
-  document.getElementById('source').textContent = `The game, with ?pixel, playing room ${r.id} of levels/gallery.tt. Drawn on twos.`;
+  document.getElementById('source').textContent = `The game playing room ${r.id} of levels/gallery.tt. Drawn on twos.`;
   document.getElementById('notes-title').textContent = `Notes on ${p.name.toLowerCase()}`;
   const mine = notes.filter(m => m.piece === p.id).reverse();
   document.getElementById('notes').innerHTML = mine.map(m =>

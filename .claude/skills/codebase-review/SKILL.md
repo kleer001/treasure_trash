@@ -184,7 +184,7 @@ Serve the tree with `./run.sh <port>`. Then:
 
 ```sh
 PLAYWRIGHT=$(ls ~/.npm/_npx/*/node_modules/playwright/index.js | head -1) \
-  node $K/play.mjs 'http://localhost:<port>/index.html?acts=act1.tt&debug&pixel' $S/shots <room>=<keys> ...
+  node $K/play.mjs 'http://localhost:<port>/index.html?acts=act1.tt&debug' $S/shots <room>=<keys> ...
 ```
 
 - Walk one small and one large room, plus `sandbox.tt`. Not every room.

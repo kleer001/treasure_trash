@@ -2,7 +2,7 @@
 // does not agree, land or rest.
 //   PLAYWRIGHT=<path to playwright/index.js> node play.mjs <page url> <shot dir> <room>=<keys>...
 // The page url carries `debug` (and `pixel` for the pixel renderer), e.g.
-//   http://localhost:8001/index.html?acts=act1.tt&debug&pixel
+//   http://localhost:8001/index.html?acts=act1.tt&debug
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 const [url, shots, ...walks] = process.argv.slice(2);
