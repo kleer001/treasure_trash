@@ -63,8 +63,9 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   const wet = (x, y) => inGrid(board, x, y) && (cell(board, x, y).water || cell(board, x, y).bridge);
   const lane = ter => (x, y) => inGrid(board, x, y) && (cell(board, x, y).ter === ter || cell(board, x, y).glassIn === ter);
   const GROUND_HAS = { water: wet, filled: wet, tar: lane(TAR), grease: lane(GREASE) };
-  /** What cell `c` lies in: 'water', 'tar' or 'grease', or null for bare floor. */
-  const groundOf = c => liquidOf(c) ?? liquidOf({ ter: c.glassIn });
+  /** What cell `c` lies in: 'water', 'filled', 'tar' or 'grease', or null for bare floor. */
+  const groundOf = c => liquidOf(c) ?? (c.bridge ? 'filled' : liquidOf({ ter: c.glassIn }));
+  const glassLookOn = under => (under === 'filled' ? FILLED_GLASS_LOOK : GLASS_LOOK);
   const SCRAPS = 6;                  // packed into a filled cell
   /** The pixels, in room px, that `under` (water, filled, tar or grease) draws over cell (x, y)'s floor; none for null.
    *  `has(x, y)` says which cells hold the same. */
@@ -208,13 +209,13 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     },
     water(x, y, filled, seed = 0, fill = 0) {
       this.floor(x, y);
-      put(filled || fill >= 1 ? crossing(T, x, y, C, wet, SCRAPS) : puddle(x, y, C, wet), 0, 0);
+      put(groundPx(x, y, filled || fill >= 1 ? 'filled' : 'water'), 0, 0);
     },
     grease(x, y) { this.floor(x, y); put(groundPx(x, y, 'grease'), 0, 0); },
     tar(x, y) { this.floor(x, y); put(groundPx(x, y, 'tar'), 0, 0); },
     /** `under`: what the glass lies in, 'water', 'filled', 'tar' or 'grease', or null for bare floor; by default the board's.
      *  `has(x, y)` says which cells hold the same. `look` is the look of the glass. */
-    glass(x, y, under = groundOf(cell(board, x, y)), has = GROUND_HAS[under], look = under === 'filled' ? FILLED_GLASS_LOOK : GLASS_LOOK) {
+    glass(x, y, under = groundOf(cell(board, x, y)), has = GROUND_HAS[under], look = glassLookOn(under)) {
       const ground = groundPx(x, y, under, has, look.scraps);
       this.floor(x, y); put(ground, 0, 0);
       put(glassCell(x, y, lane(GLASS), look, belowOf(ground)), P(x), P(y));
@@ -274,11 +275,12 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     /** The clip of a pane breaking from `paneShatter`, each layer's `px` given as `paint()`, and
      *  `ground(f)` drawing the glass down over its cell's water, tar or grease, on a floor already drawn. */
     shatter(spec) {
-      const clip = paneShatter({ ...spec, look: GLASS_LOOK }), [x, y] = spec.to;
+      const [x, y] = spec.to, look = glassLookOn(groundOf(cell(board, x, y)));
+      const clip = paneShatter({ ...spec, look });
       const ground = f => {
-        const under = groundPx(x, y, groundOf(cell(board, x, y)));
+        const kind = groundOf(cell(board, x, y)), under = groundPx(x, y, kind, GROUND_HAS[kind], look.scraps);
         put(under, 0, 0);
-        put(seenOver(clip.ground(f), belowOf(under), GLASS_LOOK), 0, 0);
+        put(seenOver(clip.ground(f), belowOf(under), look), 0, 0);
       };
       return { end: clip.end, ground,
         layers: f => clip.layers(f).map(({ kind, foot, px }) => ({ kind, foot, paint: () => put(px, 0, 0) })) };

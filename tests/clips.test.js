@@ -282,3 +282,13 @@ test('glass broken onto tar or grease draws that ground under it the whole time 
     }
   }
 });
+
+test('a pane broken on a filled cell ends as the glass that the board then draws there', () => {
+  const before = toState({ id: 'g', grid: ['@g--E'], water: ['--=--'] });
+  const after = explain(before, 'r').next;
+  const drawn = draw => { ctx.out = []; draw(); return new Map(ctx.out.map(([x, y, ...rest]) => [`${x},${y}`, rest])); };
+  SP.setBoard(before);
+  const clip = SP.shatter({ dir: 'r', from: [1, 0], to: [2, 0], has: (x, y) => x === 2 && y === 0 });
+  SP.setBoard(after);
+  assert.deepEqual([...drawn(() => { SP.floor(2, 0); clip.ground(clip.end); })].sort(), [...drawn(() => SP.glass(2, 0))].sort());
+});
