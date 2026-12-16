@@ -6,7 +6,7 @@ import {
   JUG_EMPTY, SPONGE, CARDBOARD, PANE, TIRE_H, TIRE_V, BICYCLE, RUG, CHAIR, BROOM,
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
   MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R,
-  GREASE, TAR, GLASS, COVERED,
+  WATER, BRIDGE, GREASE, TAR, GLASS, COVERED, GLASS_WATER, GLASS_BRIDGE, terrainOf,
   FURNITURE, DIRS, MOVE, PUSH, TEAR, isMultiCell, settleAtRest,
 } from './rules.js';
 
@@ -65,17 +65,14 @@ export const occupantOf = ch => READ[ch]?.o;
 export const WET = '~';   // open canal
 const FILLED = '=';     // a canal cell somebody filled in: floor, and drawn as the plank it is
 
-// Terrain reaches a cell one of two ways, and which one decides whether `stateKey` carries it.
-// MUTABLE lanes ride in `ter`, one exclusive value, because a move can change them. STATIC lanes
-// are their own flags and stay out of the key, because they cannot differ between two states of
-// one room.
 const TER_GLYPHS = {
   '%': { ter: GREASE }, 'T': { ter: TAR }, '*': { ter: GLASS }, '_': { ter: COVERED },
   '&': { water: true, ter: GLASS }, '+': { bridge: true, ter: GLASS },
   'O': { grate: true },
   '^': { oneway: 'u' }, 'v': { oneway: 'd' }, '<': { oneway: 'l' }, '>': { oneway: 'r' },
 };
-const TER_WRITE = { [GREASE]: '%', [TAR]: 'T', [GLASS]: '*', [COVERED]: '_' };
+const TER_WRITE = { [WATER]: WET, [BRIDGE]: FILLED, [GREASE]: '%', [TAR]: 'T', [GLASS]: '*', [COVERED]: '_',
+                    [GLASS_WATER]: '&', [GLASS_BRIDGE]: '+' };
 const ONEWAY_WRITE = { u: '^', d: 'v', l: '<', r: '>' };
 // The pool of letters furniture pieces are written with. The writer hands them out in raster
 // order of each piece's first cell, so a board's lettering is canonical and the grid
@@ -402,10 +399,7 @@ export function toCart(s) {
 }
 
 const terGlyph = c =>
-  c.ter === GLASS && c.water ? '&' : c.ter === GLASS && c.bridge ? '+'
-  : c.water ? WET : c.bridge ? FILLED
-  : c.grate ? 'O' : c.oneway !== undefined ? ONEWAY_WRITE[c.oneway]
-  : TER_WRITE[c.ter] ?? '-';
+  TER_WRITE[terrainOf(c)] ?? (c.grate ? 'O' : c.oneway !== undefined ? ONEWAY_WRITE[c.oneway] : '-');
 
 /** Null only when the board carries no terrain at all — a fully filled canal still gets a mask. */
 export function toWater(s) {

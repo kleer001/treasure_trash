@@ -29,6 +29,7 @@ import { DIR_ORDER } from '../src/rules.js';
 import { mulberry32 } from '../src/rng.js';
 import { outline, placeOn } from './harvest.mjs';
 import { MAX_STATES } from './metrics.mjs';
+import { LANES } from './matrix.mjs';
 import { actLevels } from './packs.mjs';
 import { connect } from './engine.mjs';
 import { respond, shapeOf, answerOf, measureOf } from './conform-ref.mjs';
@@ -65,7 +66,7 @@ export function disagreement(mine, theirs) {
  * An OCCUPIED cell is fair game and is the point: it is where the two engines part company.
  */
 function sprinkleTerrain(room, rnd, n) {
-  const LANES = [...'~=%T*_O^v<>'];
+  const marks = Object.values(LANES).filter(g => g !== LANES.dry);
   const rows = room.grid.map(r => [...r].map(() => '-'));
   const spots = [];
   room.grid.forEach((row, y) => [...row].forEach((ch, x) => {
@@ -73,7 +74,7 @@ function sprinkleTerrain(room, rnd, n) {
   }));
   for (let i = 0; i < n && spots.length; i++) {
     const [x, y] = spots.splice(Math.floor(rnd() * spots.length), 1)[0];
-    rows[y][x] = LANES[Math.floor(rnd() * LANES.length)];
+    rows[y][x] = marks[Math.floor(rnd() * marks.length)];
   }
   return { ...room, water: rows.map(r => r.join('')) };
 }
