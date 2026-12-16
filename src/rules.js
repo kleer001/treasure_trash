@@ -1564,6 +1564,7 @@ function tearBag(next, at, cells) {
   return step;
 }
 
+const holdsThing = c => c.o !== NONE || isCart(c);
 const liesOnGlass = c => c.o === BAG && isGlass(c) && !isCart(c);
 
 // Each tear is a step of its own, because two of them can lay trash on one cell and a step names a
@@ -1793,6 +1794,11 @@ function pushBroom(ctx) {
   const broken = landings.filter((to, i) => off[i] > 1 && isPaneAt(next, to));
   const r = handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
                    strike => broken.forEach(to => shatter(next, to, to, dx, dy, strike)));
+  const hit = landings.filter(p => liesOnGlass(cell(r.next, ...p)))
+    .flatMap(p => fan(...p, dx, dy)).filter(p => inGrid(s, ...p) && holdsThing(cell(r.next, ...p)));
+  // The HUD names what stands on a blamed cell before the push, so a swept thing is blamed where it stood.
+  const stood = ([x, y]) => line[landings.findIndex(p => p[0] === x && p[1] === y)] ?? [x, y];
+  if (hit.length) return { ok: false, reason: 'fan', blame: hit.map(stood) };
   return { ...r, swept: cellKeys(landings) };
 }
 

@@ -162,8 +162,8 @@ test('a bag that falls off a skateboard onto glass tears, and none of its trash 
 });
 
 test('a swept bag tears on glass where another bag lay', () => {
-  assert.deepEqual(toGrid(push(S(['-----', '@r$$-', '----E'], ['-----', '---*-', '-----']), 'r')),
-    ['---xx', '-@rx$', '---xE']);
+  assert.deepEqual(toGrid(push(S(['------', '@r$$--', '-----E'], ['------', '---*%-', '------']), 'r')),
+    ['---xx-', '-@rxx$', '---xxE']);
 });
 
 test('a bag that a level puts on broken glass stays whole while other things move', () => {
