@@ -2,10 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explain, step, bagsLeft } from '../src/rules.js';
+import { explain, step, bagsLeft, stateKey } from '../src/rules.js';
 import { toState, toGrid, toWater } from '../src/format.js';
 
-const S = (grid, water) => toState({ id: 't', grid, water });
+const S = (grid, water, cart) => toState({ id: 't', grid, water, cart });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
 const refuse = (s, dir) => { const r = explain(s, dir); assert.ok(!r.ok, 'expected a refusal'); return r.reason; };
 
@@ -141,6 +141,33 @@ test('cardboard covers glass in a puddle and in a filled one, and he walks over 
     assert.equal(toWater(s)[0], '--_---', mark);
     assert.ok(explain(s, 'r').ok, mark);
   }
+});
+
+test('a bag that lands on broken glass tears open, whatever let it go', () => {
+  const tears = (name, grid, water, left, cart) => {
+    const s = S(grid, water, cart), r = explain(s, 'r', { trace: true });
+    assert.deepEqual(toGrid(r.next), left, name);
+    assert.equal(stateKey(r.next), stateKey(explain(s, 'r').next), `${name}: traced or not`);
+  };
+  tears('tipped out of a can', ['-----', '@C---', '----E'], ['-----', '---*-', '-----'],
+        ['---xx', '-@cxx', '---xE']);
+  tears('dropped behind a bin', ['-------', '@W---#-', '------E'], ['-------', '---*---', '-------'],
+        ['---xx--', '-@-xw#-', '---xx-E']);
+});
+
+test('a bag that falls off a skateboard onto glass tears, and none of its trash lands on the raccoon', () => {
+  const s = S(['-@---', '--$--', '-----', '-##--', '----E'], ['-----', '--*--', '-%%--', '-----', '-----'],
+              ['-----', '-PP--', '-----', '-----', '-----']);
+  assert.deepEqual(toGrid(push(s, 'd')), ['-----', '-@xx-', '---x-', '-##--', '----E']);
+});
+
+test('a swept bag tears on glass where another bag lay', () => {
+  assert.deepEqual(toGrid(push(S(['-----', '@r$$-', '----E'], ['-----', '---*-', '-----']), 'r')),
+    ['---xx', '-@rx$', '---xE']);
+});
+
+test('a bag that a level puts on broken glass stays whole while other things move', () => {
+  assert.deepEqual(toGrid(push(S(['@c--$E'], ['----*-']), 'r')), ['-@c-$E']);
 });
 
 test('objects rest on broken glass, and he cannot shove one that does', () => {

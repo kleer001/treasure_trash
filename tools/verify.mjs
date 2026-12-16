@@ -265,7 +265,6 @@ const ASKS_THE_LANE = {
   "const taken = takenBy(cell(next, ...run[i]), was[i].o, 'train');": 'a thing that stops while it drives a cart',
   "const cost = takenBy(cell(rolled, ...to(p, i)), was[i].o, 'train');": 'on a board cloned to ask whether it may',
   "const cost = takenBy(cell(next, ...to), what, 'swept');": 'not known to be a landing until answered',
-  "const taken = takenBy(cell(next, fx, fy), TRASH, 'burst by sweep');": 'about a thing that does not exist yet',
   "const cost = into === null && !blame.length ? takenBy(cell(s, ...at), o, 'slid') : null;": 'a question about the move, not the landing',
 };
 

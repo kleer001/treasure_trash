@@ -182,8 +182,7 @@ export const DRY = 0, WATER = 1, BRIDGE = 2, GREASE = 3, TAR = 4, GLASS = 5, COV
 export const TERRAINS = 9;
 
 // `water` and `bridge` keep their own flags, because the level format, the renderer and the
-// pipeline tools read them by name. Every other lane rides in `ter`. One resolver, so no caller
-// has to know which of the two a lane lives in.
+// pipeline tools read them by name.
 const terrainFrom = (water, bridge, ter) =>
   (water ? (ter === GLASS ? GLASS_WATER : WATER) : bridge ? (ter === GLASS ? GLASS_BRIDGE : BRIDGE) : ter ?? DRY);
 export const terrainOf = c => terrainFrom(c.water, c.bridge, c.ter);
@@ -397,6 +396,9 @@ export const isOccupiable = (s, x, y) =>
   inGrid(s, x, y) && !cell(s, x, y).wall && !cell(s, x, y).exit
   && cell(s, x, y).o === NONE && !isCart(cell(s, x, y));
 
+/** `isOccupiable` cannot see the raccoon, who is not an occupant. */
+const isVacant = (s, [x, y]) => isOccupiable(s, x, y) && (s.rac.x !== x || s.rac.y !== y);
+
 const travelsInto = (s, x, y, dx, dy) =>
   isOccupiable(s, x, y) && mayEnter(s, x, y, dx, dy);
 
@@ -573,7 +575,7 @@ export const watchLandings = fn => { landingWatcher = fn; };
  * which is how a site nothing stages stops being invisible to the tool built to find it.
  */
 export const LANDING_SITES = [
-  'burst by sweep', 'cabinet shut', 'emptied where it landed', 'rolled', 'rolled body',
+  'cabinet shut', 'emptied where it landed', 'rolled', 'rolled body',
   'pulled', 'set down', 'shed behind a bin', 'shoved by a drawer', 'slid', 'swept', 'tipped',
   'tipped out', 'torn open', 'train', 'travelled',
 ];
@@ -623,15 +625,12 @@ const tipCell = ([x, y], dx, dy) => [x + dx, y + dy];
 const tipFits = (s, o, at, dx, dy) => {
   const t = sheds(o);
   if (!t) return true;
-  const [x, y] = tipCell(at, dx, dy);
-  // The raccoon is not an occupant, so `isOccupiable` cannot see it. This line checks it by hand.
-  if (s.rac.x === x && s.rac.y === y) return false;
-  return (t.pours ? canPour : isOccupiable)(s, x, y);
+  const to = tipCell(at, dx, dy);
+  return isVacant(s, to) && (!t.pours || canPour(s, ...to));
 };
 
 /** Whether load `o` can leave a cart that goes along (dx, dy) for the cell `behind` it. */
-const canFallOff = (s, o, behind, dx, dy) => isOccupiable(s, ...behind)
-  && (behind[0] !== s.rac.x || behind[1] !== s.rac.y) && tipFits(s, o, behind, -dx, -dy);
+const canFallOff = (s, o, behind, dx, dy) => isVacant(s, behind) && tipFits(s, o, behind, -dx, -dy);
 
 const tipsInto = (o, at, dx, dy) => (sheds(o) ? tipCell(at, dx, dy) : null);
 
@@ -1457,7 +1456,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
  * the whole state graph wanting nothing but the last board.
  */
 export function explain(s, dir, opts = {}) {
-  const r = decide(s, dir, opts);
+  const r = tearOnGlass(s, decide(s, dir, opts), DIRS[dir], opts.trace);
   if (!r.ok) return r;
   let found = false;
   for (let y = 0; y < r.next.rows && !found; y++)
@@ -1547,17 +1546,42 @@ function pushBag({ s, dx, dy, tx, ty, o, done }) {
   const blockers = fan(tx, ty, dx, dy).filter(([x, y]) => !isOccupiable(s, x, y));
   if (blockers.length) return { ok: false, reason: reasonFor(s, blockers, 'fan'), blame: blockers };
   const next = cloneState(s);
-  const step = mkStep({ gone: [leaves({ o: BAG, cells: [[tx, ty]] })] });
-  for (const [fx, fy] of fan(tx, ty, dx, dy)) {
-    const c = cell(next, fx, fy);
-    const taken = takenBy(c, TRASH, 'torn open');
-    step.spawned.push(arrives({ o: TRASH, cells: [[fx, fy]], from: [tx, ty] }));
-    if (taken) step.gone.push(leaves({ o: TRASH, cells: [[fx, fy]], ...taken }));
-    layTrash(c);
-  }
-  cell(next, tx, ty).o = NONE;
+  const step = tearBag(next, [tx, ty], fan(tx, ty, dx, dy));
   next.rac = { x: tx, y: ty };
   return done(next, TEAR, step);
+}
+
+function tearBag(next, at, cells) {
+  const step = mkStep({ gone: [leaves({ o: BAG, cells: [at] })] });
+  cell(next, ...at).o = NONE;
+  for (const p of cells) {
+    const c = cell(next, ...p);
+    const taken = takenBy(c, TRASH, 'torn open');
+    step.spawned.push(arrives({ o: TRASH, cells: [p], from: at }));
+    if (taken) step.gone.push(leaves({ o: TRASH, cells: [p], ...taken }));
+    layTrash(c);
+  }
+  return step;
+}
+
+const liesOnGlass = c => c.o === BAG && isGlass(c) && !isCart(c);
+
+// Each tear is a step of its own, because two of them can lay trash on one cell and a step names a
+// cell once. `r.swept` names the cells that a swept line came to: there a bag can take the place of
+// a bag that left, and the two boards read alike.
+function tearOnGlass(s, r, [dx, dy], trace) {
+  if (!r.ok || r.kind !== PUSH) return r;
+  const landed = [];
+  for (let y = 0; y < s.rows; y++) for (let x = 0; x < s.cols; x++) {
+    if (liesOnGlass(cell(r.next, x, y)) && (!liesOnGlass(cell(s, x, y)) || r.swept?.has(`${x},${y}`)))
+      landed.push([x, y]);
+  }
+  for (const at of landed) {
+    const next = trace ? cloneState(r.next) : r.next;
+    const step = tearBag(next, at, [at, ...fan(...at, dx, dy).filter(p => isVacant(next, p))]);
+    r = { ...r, next, ...(trace && { frames: [...r.frames, next], steps: [...r.steps, step] }) };
+  }
+  return r;
 }
 
 const isPaneAt = (s, p) => inGrid(s, ...p) && cell(s, ...p).o === PANE;
@@ -1750,17 +1774,6 @@ function pushBroom(ctx) {
       step.gone.push(leaves({ o: what, cells: [from], ...cost }));
       continue;
     }
-    if (what === BAG && isGlass(cell(next, ...to))) {
-      step.gone.push(leaves({ o: BAG, cells: [from] }));
-      for (const [fx, fy] of [to, ...fan(to[0], to[1], dx, dy)]) {
-        if (!isOccupiable(next, fx, fy)) continue;
-        const taken = takenBy(cell(next, fx, fy), TRASH, 'burst by sweep');
-        step.spawned.push(arrives({ o: TRASH, cells: [[fx, fy]], from: to }));
-        if (taken) step.gone.push(leaves({ o: TRASH, cells: [[fx, fy]], ...taken }));
-        layTrash(cell(next, fx, fy));
-      }
-      continue;
-    }
     // Everything the cell was carrying travels with it, not just the occupant code. A link
     // left behind belongs to whatever is standing there now, which is a different board.
     writeCell(cell(next, ...to), was[i]);
@@ -1778,8 +1791,9 @@ function pushBroom(ctx) {
     if (headMoved) headMoved.becomes = landsAs(headWas);
   }
   const broken = landings.filter((to, i) => off[i] > 1 && isPaneAt(next, to));
-  return handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
-                strike => broken.forEach(to => shatter(next, to, to, dx, dy, strike)));
+  const r = handOn(ctx, step, next, broken.length && opts.trace ? cloneState(next) : null, null,
+                   strike => broken.forEach(to => shatter(next, to, to, dx, dy, strike)));
+  return { ...r, swept: cellKeys(landings) };
 }
 
 // One shape of shove for everything in SLIDES, so the clearance test lives in one place.

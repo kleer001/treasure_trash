@@ -22,8 +22,6 @@ Origins checked through #0 (never)
          by `node tools/matrix.mjs --pack`).
       2. The open rule questions get answers. The audit of 2026-12-11 (chats and every
          breadcrumb version against `src/rules.js`; probes in `tmp/rules-audit/`) found these:
-         - Asked again, no answer yet: a bag that a full can tips out onto broken glass lands
-           whole, and a swept bag bursts there. The owner's other glass answers (2026-12-15) are built.
          - The look of glass in a filled puddle waits for the owner's settings on
            `art/bench/glass-filled.html`; they go into `FILLED_GLASS_LOOK` (`src/art/glass.js`).
          - Room L60 (`act2.tt`) has no solution: its declared one needed a hit on a loaded
