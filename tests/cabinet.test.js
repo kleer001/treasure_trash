@@ -73,6 +73,30 @@ test('shoved anywhere else an open cabinet moves as one rigid thing', () => {
     '-@------', 'and across its own axis just as far');
 });
 
+test('grease moves an open cabinet on by its base, and never by its drawer', () => {
+  const lands = (name, grid, water, dir, want) => assert.deepEqual(toGrid(push(S(grid, water), dir)), want, name);
+  lands('the drawer goes onto it first', ['@JJ----E'], ['---%%---'], 'r', ['-@JJ---E']);
+  lands('the base follows it on', ['-@JJ---E'], ['---%%---'], 'r', ['--@--JJE']);
+  for (const [cab, drawer, base] of [['II', '-%--', '--%-'], ['JJ', '--%-', '-%--']]) {
+    const grid = ['-@--', `-${cab}-`, '----', '----', '---E'];
+    const on = mask => ['----', '----', mask, '----', '----'];
+    lands(`${cab} sideways, under the drawer`, grid, on(drawer), 'd', ['----', '-@--', `-${cab}-`, '----', '---E']);
+    lands(`${cab} sideways, under the base`, grid, on(base), 'd', ['----', '-@--', '----', `-${cab}-`, '---E']);
+  }
+});
+
+test('tar and a grate stop an open cabinet by its base, and never by its drawer', () => {
+  const board = cab => ['-@--', `-${cab}-`, '----', '----', '---E'];
+  for (const [cab, drawer, base] of [['II', '-T--', '--T-'], ['JJ', '--T-', '-T--']]) {
+    const start = mask => S(board(cab), ['----', mask, '----', '----', '----']);
+    assert.deepEqual(toGrid(push(start(drawer), 'd'))[2], `-${cab}-`, `${cab}: tar under the drawer`);
+    assert.equal(refuse(start(base), 'd'), 'tar', `${cab}: tar under the base`);
+  }
+  for (const [ter, name] of [['T', 'tar'], ['O', 'grate']])
+    assert.deepEqual(toGrid(push(S(board('JJ'), ['----', '----', `-%${ter}-`, '----', '----']), 'd'))[3], '-JJ-',
+      `the drawer slides over a ${name}`);
+});
+
 test('a cabinet may start a level open, at any facing, and writes back as itself', () => {
   for (const grid of [
     ['--@-', '--A-', '--A-', 'E---'],

@@ -269,13 +269,25 @@ const cellKeys = cells => new Set(cells.map(([x, y]) => `${x},${y}`));
 
 /**
  * What stops a thing that travels onto the cells `at` by (dx, dy): 'tar', 'field', 'grate' or
- * null. `os` and `skip` are as for `fieldTakes`; without `os` no field is asked.
+ * null. `os` and `skip` are as for `fieldTakes`; without `os` no field is asked. `feet` are those of
+ * `at` that touch the floor.
  */
-const stopOn = (s, at, dx, dy, os, skip) => {
-  if (at.some(q => isTar(cell(s, ...q)))) return 'tar';
+const stopOn = (s, at, dx, dy, os, skip, feet = at) => {
+  if (feet.some(q => isTar(cell(s, ...q)))) return 'tar';
   if (os && fieldTakes(s, at, os, dx, dy, skip)) return 'field';
-  return at.some(q => isGrate(cell(s, ...q))) ? 'grate' : null;
+  return feet.some(q => isGrate(cell(s, ...q))) ? 'grate' : null;
 };
+const shifted = (cells, k, dx, dy) => cells.map(([x, y]) => [x + k * dx, y + k * dy]);
+
+/** Those of a body's cells `own` that touch the floor. */
+const feetOf = (s, own) => {
+  const c = cell(s, ...own[0]);
+  return isCabinetOpen(c.o) ? [cabinetEnds(s, c.pid).body] : own;
+};
+
+/** `stopOn` for the body that stands on `own`, `k` cells along (dx, dy). */
+const stopBody = (s, own, k, dx, dy, os) =>
+  stopOn(s, shifted(own, k, dx, dy), dx, dy, os, cellKeys(own), shifted(feetOf(s, own), k, dx, dy));
 const halts = stop => stop === 'tar' || stop === 'field';
 
 /**
@@ -404,9 +416,8 @@ const travelsInto = (s, x, y, dx, dy) =>
 
 const stuckInTar = (s, tx, ty) => {
   const c = cell(s, tx, ty);
-  if (isTar(c)) return true;
   if (c.o === SPONGE && isGlass(c)) return true;
-  return bodyCells(s, [tx, ty]).some(([x, y]) => isTar(cell(s, x, y)));
+  return feetOf(s, bodyCells(s, [tx, ty])).some(([x, y]) => isTar(cell(s, x, y)));
 };
 
 const canRest = (s, x, y) => isOccupiable(s, x, y) || cartAt(s, [x, y]) !== null;
@@ -700,11 +711,11 @@ function handOff(next, from, dx, dy, step) {
     const multi = isMultiCell(c.o), pid = c.pid, code = c.o;
     const own = multi ? pieceCells(next, c.pid) : [[...p]];
     const blockedAt = j => blockedCells(next, own, j * dx, j * dy, dx, dy, false).length > 0;
-    const left = cellKeys(own), os = own.map(q => cell(next, ...q).o);
+    const os = own.map(q => cell(next, ...q).o);
     let j = 0, stop = null;
     while (!blockedAt(j + 1)) {
       j++;
-      stop = stopOn(next, own.map(([x, y]) => [x + j * dx, y + j * dy]), dx, dy, os, left);
+      stop = stopBody(next, own, j, dx, dy, os);
       if (stop) break;
     }
     if (j === 0) {
@@ -903,7 +914,7 @@ function slideBody(next, at, dx, dy, step) {
 const drawIn = (next, at, dx, dy, max, pushed = false) => {
   const own = pulledCells(next, at), c = cell(next, ...at);
   const deck = ridesBoard(c) ? c.cart : null;
-  const os = pushed ? [c.o] : undefined, left = cellKeys(own);
+  const os = pushed ? [c.o] : undefined;
   let k = 0, aboard = deck !== null;
   const to = j => [at[0] + dx * j, at[1] + dy * j];
   while (k < max || (pushed && !aboard && isGrease(cell(next, ...to(k))))) {
@@ -911,7 +922,7 @@ const drawIn = (next, at, dx, dy, max, pushed = false) => {
     aboard = deck !== null && onDeck(next, to(k + 1), deck);
     if (!aboard && blockedCells(next, own, tx, ty, dx, dy, true).length) break;
     k++;
-    if (!aboard && stopOn(next, own.map(([x, y]) => [x + tx, y + ty]), dx, dy, os, left)) break;
+    if (!aboard && stopBody(next, own, k, dx, dy, os)) break;
     if (pushed && isPushedAt(next, to(k), c.o, [dx, dy])) break;
   }
   return k;
@@ -1422,7 +1433,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     }
     if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
     catchLoads(cellKeys(cartCells(next, cid)));
-    const slick = files.some(f => isGrease(cell(next, ...at(f[0], n))));
+    const slick = files.flat().every(p => isGrease(cell(next, ...at(p, n))));
     if (oneCell && !slick) break;
   }
   if (trace && lastRoll >= 0) steps[lastRoll].impact = true;
@@ -1689,8 +1700,8 @@ function pushBody(ctx) {
   // The roll axis is not stored. `rollsBody` reads it off the footprint.
   let k = 1;
   const rolls = rollsBody(o, own, dx);
-  const travels = () => rolls || isGrease(cell(s, lead[0] + k * dx, lead[1] + k * dy));
-  const stop = j => stopOn(s, own.map(([x, y]) => [x + j * dx, y + j * dy]), dx, dy, own.map(() => o), cellKeys(own));
+  const travels = () => rolls || shifted(feetOf(s, own), k, dx, dy).every(p => isGrease(cell(s, ...p)));
+  const stop = j => stopBody(s, own, j, dx, dy, own.map(() => o));
   while (travels() && !clearAt(k + 1).length && !stop(k)) k++;
 
   const next = cloneState(s);

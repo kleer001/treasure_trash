@@ -27,16 +27,27 @@ test('a body runs the slick like anything else', () => {
   assert.deepEqual(toGrid(push(S(['@JJ---E'], ['--%%%--']), 'r')), ['-@--JJE'], 'the open cabinet');
 });
 
-test('a body skates on its leading cell, not its whole footprint', () => {
-  assert.deepEqual(toGrid(push(S(['@FF----E'], ['---%%%--']), 'r')), ['-@---FFE'],
-    'its rear is still on dry floor and it runs anyway');
-  assert.deepEqual(toGrid(push(S(['@FF----E'], ['--%-----']), 'r')), ['-@FF---E'],
-    'and grease only under the rear does nothing — that end is not the one going first');
-});
+test('a body slides while all of it is on grease, and stops when any of it is off', () => {
+  const entered = push(S(['@FF----E'], ['---%%%--']), 'r');
+  assert.deepEqual(toGrid(entered), ['-@FF---E'], 'its rear is still on dry floor');
+  assert.deepEqual(toGrid(push(entered, 'r')), ['--@--FFE'], 'and then all of it is on the grease');
+  assert.deepEqual(toGrid(push(S(['@FF----E'], ['--%-----']), 'r')), ['-@FF---E'], 'grease under the rear only');
+  assert.deepEqual(toGrid(push(S(['@UU----E'], ['---%----']), 'r')), ['-@UU---E'], 'a rug the way it does not roll');
 
-test('a long body needs no lane longer than itself', () => {
-  assert.deepEqual(toGrid(push(S(['@UU----E'], ['---%----']), 'r')), ['-@-UU--E'],
-    'one greased cell ahead of the rug carries it');
+  const floor = ['----', '-@--', null, '----', '----', '----', '---E'];
+  for (const [name, row, cart] of [['couch', '-FF-'], ['bicycle', '-YY-'], ['skateboard', '----', '-PP-']]) {
+    const at = r => floor.map((f, y) => (y === r ? row : y === 2 ? '----' : f));
+    const board = at(2), carts = r => cart && floor.map((_, y) => (y === r ? cart : '----'));
+    const slid = (...masks) => {
+      const water = floor.map((_, y) => masks[y - 3] ?? '----');
+      const next = push(S(board, water, carts(2)), 'd');
+      return next.cells.findIndex(r => r.some(c => c.pid !== undefined || c.cart !== undefined));
+    };
+    assert.equal(slid('-%--', '-%--'), 3, `${name}: grease under its left half`);
+    assert.equal(slid('--%-', '--%-'), 3, `${name}: grease under its right half`);
+    assert.equal(slid('-%%-', '-%--'), 4, `${name}: stops half on the grease`);
+    assert.equal(slid('-%%-', '-%%-'), 5, `${name}: crosses grease under all of it`);
+  }
 });
 
 test('a body stops where the slick turns to tar', () => {
