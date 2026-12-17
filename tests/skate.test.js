@@ -173,10 +173,6 @@ test('two skateboards abreast are not the same board as two skateboards end-on',
   assert.notEqual(abreast, endOn);
 });
 
-test('a skateboard stops at another skateboard — it cannot take one aboard', () => {
-  assert.equal(refused(['@----E', '------'], ['-PPQQ-', '------'], 'r'), 'canRoom');
-});
-
 test('the exit stops a skateboard without tipping it — nothing may rest there', () => {
   const next = act(['@---E', '-----'], ['-PP--', '-----'], 'r');
   assert.deepEqual(toCart(next), ['--PP-', '-----']);
@@ -342,4 +338,34 @@ test('a thing that comes aboard takes the free cell, and the load already aboard
   };
   loaded('shoved on, the far cell loaded', ['@c-c--E', '-------'], ['--PP---', '-------'], '-@cc--E', '--PP---');
   loaded('rolled under, the back cell loaded', ['@c---c-#', '-------E'], ['-PP-----', '--------'], '-@--cc-#', '-----PP-');
+});
+
+test('a roller shoved into a bike or skateboard it touches pushes both, as one line', () => {
+  const line = (name, row, cart, wantRow, wantCart) => {
+    const blank = '-'.repeat(row.length);
+    const grid = [row, `${'-'.repeat(row.length - 1)}E`], carts = [cart ?? blank, blank];
+    const next = act(grid, carts, 'r');
+    assert.deepEqual([toGrid(next)[0], toCart(next)?.[0] ?? blank], [wantRow, wantCart ?? blank], name);
+    assert.equal(toGrid(explain(S(grid, carts), 'r', { trace: true }).next)[0], wantRow, `${name}: traced`);
+  };
+  line('tyre into bike', '@oYY---#', null, '-@--oYY#');
+  line('bike into tyre', '@YYo---#', null, '-@--YYo#');
+  line('bike into bike', '@YYZZ--#', null, '-@-YYZZ#');
+  line('chair, tyre and bike', '@hoYY--#', null, '-@-hoYY#');
+  line('bike into skateboard', '@YY----#', '---PP---', '-@-YY--#', '-----PP-');
+  line('skateboard into bike', '@--YY--#', '-PP-----', '-@---YY#', '---PP---');
+  line('skateboard into skateboard', '@------#', '-PPQQ---', '-@-----#', '---PPQQ-');
+});
+
+test('a rolling rug is part of a line, and stops with the first roller ahead of it that stops', () => {
+  const down = (name, grid, want, cart) => {
+    assert.deepEqual(toGrid(act(grid, cart, 'd')), want, name);
+    assert.deepEqual(toGrid(explain(S(grid, cart), 'd', { trace: true }).next), want, `${name}: traced`);
+  };
+  down('into one tyre', ['-@--', '-UU-', '-O--', '----', '----', '---E'], ['----', '-@--', '----', '----', '-UU-', '-O-E']);
+  down('into two tyres', ['-@--', '-UU-', '-OO-', '----', '--#-', '---E'], ['----', '-@--', '-UU-', '--O-', '--#-', '-O-E']);
+  down('behind a tyre and in front of one', ['-@--', '-O--', '-UU-', '--O-', '----', '---E'],
+       ['----', '-@--', '----', '-O--', '-UU-', '--OE']);
+  down('in front of a skateboard', ['-@--', '-UU-', '----', '----', '----', '----', '---E'],
+       ['----', '-@--', '----', '----', '-UU-', '----', '---E'], ['----', '----', '-P--', '-P--', '----', '----', '----']);
 });

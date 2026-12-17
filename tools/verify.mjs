@@ -262,7 +262,7 @@ const ASKS_THE_LANE = {
   "if (t.slides !== o && !takenBy(cell(s, ...at), t.slides, 'emptied where it landed'))": 'lands on the cell it is already on',
   'const takes = landed.map(([x, y], i) => takenBy(cell(next, x, y), was[i].o, site));': '`rollBy` — a whole roll, before any of it is written',
   "const taken = takenBy(c, TRASH, 'torn open');": 'about a thing that does not exist yet',
-  "const taken = takenBy(cell(next, ...run[i]), was[i].o, 'train');": 'a thing that stops while it drives a cart',
+  "const taken = alone && takenBy(cell(next, ...run[i]), was[i].o, 'train');": 'a thing that stops while it drives a cart',
   "const cost = takenBy(cell(rolled, ...to(p, i)), was[i].o, 'train');": 'on a board cloned to ask whether it may',
   "const cost = takenBy(cell(next, ...to), what, 'swept');": 'not known to be a landing until answered',
   "const cost = into === null && !blame.length ? takenBy(cell(s, ...at), o, 'slid') : null;": 'a question about the move, not the landing',
