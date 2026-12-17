@@ -79,19 +79,24 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   }
 
   // The clip draws the cabinet a step opens or shuts, and hides the drawings the step swaps for it.
-  // A shut that moves the cabinet slides it on as the drawer goes in.
+  // A shut that moves the cabinet slides it on as the drawer goes in, at the pace of the shove that
+  // moves it.
   function noteDrawer(step, frames) {
     const e = step.spawned.find(e => cabinetFace(e.o));
     const sp = e && sprites().find(s => s.handle === e.handle && !s.spent);
     if (!sp) return;
     const face = cabinetFace(e.o), f = DIRS[face], open = isCabinetOpen(e.o);
-    const hide = step.gone.filter(g => cabinetFace(g.o)).map(g => sprites().find(s => s.handle === g.handle && s !== sp));
+    // A cabinet that the step moves has the handle of where it went, so it answers to its piece id.
+    const hide = step.gone.filter(g => cabinetFace(g.o)).map(g => sprites().find(s => s !== sp
+      && (s.handle === g.handle || (g.ref !== null && s.spent && s.ref === g.ref))));
     const slides = !open && step.moved.some(m => cabinetFace(m.o) && (m.dx || m.dy));
     const at = open ? step.gone.find(g => cabinetFace(g.o)).cells[0] : e.cells[0];
     const knocked = open && arrivesAt(step, [at[0] - f[0], at[1] - f[1]]);
-    drawers.push({ sp, hide, face, way: open ? 'open' : 'shut', rest: [sp.tx, sp.ty], at, slide: slides ? f : [0, 0],
+    const way = open ? 'open' : 'shut';
+    const mover = slides ? hide.find(s => s && (s.tx !== s.ax || s.ty !== s.ay)) : null;
+    drawers.push({ sp, hide, face, way, rest: [sp.tx, sp.ty], at, slide: slides ? f : [0, 0],
       shove: open || slides ? f : [-f[0], -f[1]], t0: clock() + (knocked ? frames * frame : 0),
-      end: drawerEnd(DRAWER, open ? 'open' : 'shut') });
+      mover, end: drawerEnd(DRAWER, way) });
   }
 
   function noteSoak(step, after, frames) {
@@ -108,7 +113,8 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
   }
 
   function drawDrawer(d) {
-    const g = frameOf(d), k = DRAWER[d.way], out = keyAt(k.out, g), j = keyAt(k.jolt, g) / PIXEL_CELL;
+    const g = frameOf(d), k = DRAWER[d.way], j = keyAt(k.jolt, g) / PIXEL_CELL;
+    const out = d.mover ? 1 - (sprites().includes(d.mover) ? d.mover.along ?? 0 : 1) : keyAt(k.out, g);
     art.cabinet(d.at[0] - d.slide[0] * out + d.shove[0] * j, d.at[1] - d.slide[1] * out + d.shove[1] * j, d.face, out);
   }
 
