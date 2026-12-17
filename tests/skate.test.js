@@ -334,3 +334,12 @@ test('a rolling skateboard passes its hit to a roller it cannot take aboard', ()
   hit('a bike that hits a skateboard', '@------YY-----', '-PP-------QQ--', '-@------YY----', '-----PP-----QQ');
   hit('a chair goes aboard', '@------h---', '-PP--------', '-@-------h-', '---------PP');
 });
+
+test('a thing that comes aboard takes the free cell, and the load already aboard stays', () => {
+  const loaded = (name, grid, cart, wantRow, wantCart) => {
+    const next = act(grid, cart, 'r');
+    assert.deepEqual([toGrid(next)[0], toCart(next)[0]], [wantRow, wantCart], name);
+  };
+  loaded('shoved on, the far cell loaded', ['@c-c--E', '-------'], ['--PP---', '-------'], '-@cc--E', '--PP---');
+  loaded('rolled under, the back cell loaded', ['@c---c-#', '-------E'], ['-PP-----', '--------'], '-@--cc-#', '-----PP-');
+});

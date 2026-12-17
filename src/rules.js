@@ -426,7 +426,10 @@ const cartAt = (s, [x, y]) => (inGrid(s, x, y) && isCart(cell(s, x, y)) ? cell(s
 
 function intoCart(s, cid, entry, dx, dy) {
   const file = [];
-  for (let p = entry; cartAt(s, p) === cid; p = [p[0] + dx, p[1] + dy]) file.push(p);
+  for (let p = entry; cartAt(s, p) === cid; p = [p[0] + dx, p[1] + dy]) {
+    file.push(p);
+    if (cell(s, ...p).o === NONE) break;
+  }
   const last = file[file.length - 1];
   const beyond = [last[0] + dx, last[1] + dy];
   const out = cell(s, ...last).o;
@@ -1381,7 +1384,9 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     const stuck = files.some(f => isTar(cell(next, ...at(f[0], n))));
     const clear = ahead.every(([x, y]) => cartCanEnter(next, x, y, dx, dy)) && !stuck;
     const incoming = ahead.map(p => (clear ? cell(next, ...p).o : NONE));
-    const rolling = clear && files.every((f, i) => (incoming[i] === NONE && held[i] === undefined) || canShed(i));
+    const room = i => (incoming[i] === NONE ? -1 : loads[i].indexOf(NONE));
+    const rolling = clear && files.every((f, i) =>
+      (incoming[i] === NONE && held[i] === undefined) || room(i) >= 0 || canShed(i));
     const taken = rolling ? incoming : ahead.map(() => NONE);
     const end = rolling ? n + 1 : n;              // where the cart stands once this step is over
     const step = trace ? mkStep(rolling
@@ -1392,18 +1397,19 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
 
     files.forEach((f, i) => {
       if (rolling && taken[i] === NONE && held[i] === undefined) return;
-      const load = loads[i], depth = load.length, out = load[depth - 1];
+      const load = loads[i], depth = load.length, free = rolling ? room(i) : -1;
+      const top = free >= 0 ? free : depth - 1, out = free >= 0 ? NONE : load[depth - 1];
       const behind = at(f[depth - 1], end - 1);
       if (!rolling && out !== NONE
           && !canFallOff(next, out, behind, dx, dy)) return;
 
       const from = rolling && taken[i] === NONE ? held[i] : 0;
-      for (let j = depth - 1; j > from; j--) {
+      for (let j = top; j > from; j--) {
         const o = load[j] = load[j - 1];
         if (step && o !== NONE) step.moved.push(moves({ o, from: at(f[j - 1], n), to: at(f[j], end), parent: cid }));
       }
       load[from] = taken[i];
-      if (held[i] !== undefined) held[i] = held[i] + 1 < depth ? held[i] + 1 : undefined;
+      if (held[i] !== undefined && held[i] < top) held[i] = held[i] + 1 < depth ? held[i] + 1 : undefined;
       if (step && taken[i] !== NONE)
         step.moved.push(moves({ o: taken[i], from: ahead[i], to: at(f[0], end), parent: cid }));
       if (out !== NONE) {
