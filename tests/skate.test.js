@@ -321,3 +321,16 @@ test('the deck answers to its own footprint, so the same shove differs by how it
   assert.deepEqual(toCart(along),  ['---PP', '-----'], 'along the deck it rolls');
   assert.deepEqual(toCart(across), ['--P--', '--P--'], 'across it, one cell');
 });
+
+test('a rolling skateboard passes its hit to a roller it cannot take aboard', () => {
+  const hit = (name, row, cart, wantRow, wantCart) => {
+    const grid = [row, `${'-'.repeat(row.length - 1)}E`], carts = [cart, '-'.repeat(row.length)];
+    const next = act(grid, carts, 'r');
+    assert.deepEqual([toGrid(next)[0], toCart(next)[0]], [wantRow, wantCart], name);
+    assert.equal(toGrid(explain(S(grid, carts), 'r', { trace: true }).next)[0], wantRow, `${name}: traced`);
+  };
+  hit('a bike', '@------YY--', '-PP--------', '-@-------YY', '-----PP----');
+  hit('a skateboard', '@----------', '-PP----QQ--', '-@---------', '-----PP--QQ');
+  hit('a bike that hits a skateboard', '@------YY-----', '-PP-------QQ--', '-@------YY----', '-----PP-----QQ');
+  hit('a chair goes aboard', '@------h---', '-PP--------', '-@-------h-', '---------PP');
+});

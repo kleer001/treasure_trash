@@ -1443,7 +1443,16 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   if (n === 0 && !shed && !blow.spawned.length)
     return stoppedAt ? { ok: false, reason: reasonFor(s, stoppedAt, 'canRoom'), blame: stoppedAt }
       : { ok: false, reason: 'tar', blame: files.map(f => f[0]) };
-  if (trace && blow.spawned.length) {
+  const kicks = new Map();
+  if (n > 0) for (const p of stoppedAt ?? []) {
+    if (!inGrid(next, ...p) || !rollsHere(next, ...p, dx, dy) || kicks.has(cell(next, ...p).cart)) continue;
+    const passed = handOff(next, p, dx, dy, blow);
+    blow.moved.push(...passed.bodies, ...passed.moved);
+    blow.gone.push(...passed.gone);
+    rested.push(...passed.rolled);
+    if (passed.kick) kicks.set(passed.kick.cid, passed.kick.entry);
+  }
+  if (trace && tells(blow)) {
     frames.push(cloneState(next)); steps.push(blow);
   }
 
@@ -1455,7 +1464,14 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
   if (!struck) stepIn(s, next, ...(tail.length ? [s.rac.x + dx, s.rac.y + dy] : entry));
   if (trace) for (let k = 1; k < frames.length; k++) frames[k].rac = { ...next.rac };
 
-  return trace ? { ok: true, kind: PUSH, next, frames, steps } : { ok: true, kind: PUSH, next };
+  let r = trace ? { ok: true, kind: PUSH, next, frames, steps } : { ok: true, kind: PUSH, next };
+  for (const [kicked, at] of kicks) {
+    const c = shoveCart(r.next, kicked, at, dx, dy, { trace, struck: true });
+    if (!c.ok) throw new Error(`a struck cart at ${at} would not move a second time`);
+    r = trace ? { ...r, next: c.next, frames: [...r.frames, ...c.frames.slice(1)], steps: [...r.steps, ...c.steps] }
+      : { ...r, next: c.next };
+  }
+  return r;
 }
 
 /**
