@@ -7,7 +7,7 @@ import { hash3, N4 } from './spread.js';
 export const LOOKS = {
   grease: { seed: 94902, lobes: 5, size: 5.5, lump: 0.6, fill: 1.6, shine: 0.55, sheen: 0.32, band: 4.5,
     body: '#4a3f2e', edge: '#2e2619', glint: '#f6efc9', hues: ['#6a4e63', '#4f6a4c', '#4c5a7a'] },
-  tar: { seed: 12207, lobes: 4, size: 5.5, lump: 0.25, fill: 1.6, shine: 0.55, sheen: 0.18, band: 5,
+  tar: { seed: 12207, lobes: 5, size: 8, lump: 0.25, fill: 1.6, shine: 0.55, sheen: 0.18, band: 5,
     body: '#1d1a22', edge: '#0d0b10', glint: '#b9c6d6', hues: ['#2f2638', '#22302c', '#232b3c'] },
 };
 
