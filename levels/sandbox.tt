@@ -395,3 +395,73 @@
 ---------------------------------
 ---------------------------------
 :end
+
+:level  S8
+:name   Things into glass
+:teach  things shoved up to a pane and then into it, things slid into one on grease, a tyre line held by tar, a rug into a crosswise skateboard, and a blow through a rug that cannot move
+:par    42
+:solve  DDurrDDurrrDDurrrDDurrrDurrDurrrrrrrrDurrr
+:note   A sandbox: its par is a walk that was checked press by press, not a minimum. Push, look, undo, and go on to the next.
+:grid
+###########################
+#@-----------------------E#
+#c#FF#YY#--#c#FF#O#UU#O-###
+#-#--#--#--#-#--#O#--#--###
+#g#g-#g-#g-#-#--#-#--#VV###
+#-#--#--#--#-#--#-#--##g###
+#-#--#--#--#g#g-#-#--#--###
+#-#--#--#--#-#--#-#--#--###
+#-#--#--#--#-#--#-#--#--###
+#-#--#--#--#-#--#-#--#--###
+#-#--#--#--#-#--#-#--#--###
+###########################
+:end
+:water
+---------------------------
+---------------------------
+---------------------------
+------------%-%%-T---------
+------------%-%%-----------
+------------%-%%-----------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+:end
+:cart
+---------------------------
+---------------------------
+---------PP----------------
+-------------------QQ------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+---------------------------
+:end
+
+:level  S9
+:name   Two tyres, one rug
+:teach  two tyres that strike one rug at once
+:par    5
+:solve  rDurr
+:note   A sandbox: its par is a walk that was checked press by press, not a minimum. Push, look, undo, and go on to the next.
+:grid
+######
+#@--E#
+##UU##
+##OO##
+##--##
+##--##
+##VV##
+##--##
+##--##
+##--##
+##--##
+######
+:end
