@@ -115,6 +115,8 @@ export function createProbe(read) {
   return {
     check,
     grid: () => read.grid(),
+    /** Where each sprite is drawn now, as `{ kind, x, y }` in cells. */
+    sprites: () => read.stage().sprites.map(({ kind, x, y }) => ({ kind, x, y })),
     /** Which way things face, by handle: `[handle, { heading, lie }]` pairs. */
     decor: () => [...(read.decor() ?? [])],
     /** `walk` mutes the game. A person debugging by hand calls `mute(false)` to hear it. */
