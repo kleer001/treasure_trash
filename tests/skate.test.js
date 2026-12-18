@@ -369,3 +369,8 @@ test('a rolling rug is part of a line, and stops with the first roller ahead of 
   down('in front of a skateboard', ['-@--', '-UU-', '----', '----', '----', '----', '---E'],
        ['----', '-@--', '----', '----', '-UU-', '----', '---E'], ['----', '----', '-P--', '-P--', '----', '----', '----']);
 });
+
+test('a blow handed down a chain says how far the things before it rolled', () => {
+  const r = explain(toState({ id: 't', grid: ['#------------#', '#-@h-o--o----#', '#-----------E#'] }), 'r', { trace: true });
+  assert.deepEqual(r.steps[1].moved.map(m => [m.cells[0][0], m.dx, m.wait ?? 0]), [[5, 2, 0], [8, 4, 2]]);
+});

@@ -14,7 +14,7 @@
 //
 //   node tools/pieces.mjs [--missing]
 
-import { OCCUPANTS, NONE, SLIDES, isMultiCell, isRoller } from '../src/rules.js';
+import { OCCUPANTS, NONE, SLIDES, MOTION, isMultiCell } from '../src/rules.js';
 import { toState, toGrid, LEGEND, MULTI_POOLS } from '../src/format.js';
 import { drawOccupant } from '../src/sprites.js';
 
@@ -52,7 +52,8 @@ export function sheet() {
       // so `drawOccupant` not reaching it is the right answer rather than a missing one.
       drawing: draws(o) ? true : (isMultiCell(o) ? 'span' : false),
       slides: t ? (t.pours ? 'pours' : t.drops !== undefined ? `drops ${t.drops}` : 'yes') : null,
-      rolls: isRoller({ o }) || undefined,
+      rolls: MOTION[o]?.rolls,
+      struck: MOTION[o]?.struck,
     };
   });
 }
@@ -72,11 +73,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   console.log(`${'piece'.padEnd(16)}${'code'.padEnd(6)}${'writes'.padEnd(9)}`
-    + `${'legend'.padEnd(8)}${'drawn'.padEnd(7)}${'shoved'.padEnd(12)}rolls`);
-  console.log('-'.repeat(66));
+    + `${'legend'.padEnd(8)}${'drawn'.padEnd(7)}${'shoved'.padEnd(12)}${'rolls'.padEnd(7)}struck`);
+  console.log('-'.repeat(75));
   for (const r of rows)
     console.log(`${r.name.padEnd(16)}${String(r.o).padEnd(6)}${mark(r.glyph).padEnd(9)}`
-      + `${mark(r.legend).padEnd(8)}${mark(r.drawing).padEnd(7)}${mark(r.slides).padEnd(12)}${mark(r.rolls)}`);
+      + `${mark(r.legend).padEnd(8)}${mark(r.drawing).padEnd(7)}${mark(r.slides).padEnd(12)}${mark(r.rolls).padEnd(7)}${mark(r.struck)}`);
   console.log(`\n${rows.length} pieces. The first three columns are owed by every piece and a `
-    + 'specification says so; the last two are behaviours most pieces do not have.');
+    + 'specification says so; the last three are behaviours most pieces do not have.');
 }

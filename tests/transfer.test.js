@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { explain } from '../src/rules.js';
 import { toState, toGrid, toCart } from '../src/format.js';
 
-const S = grid => toState({ id: 't', grid });
+const S = (grid, water) => toState({ id: 't', grid, water });
 const push = (s, dir) => { const r = explain(s, dir); assert.ok(r.ok, `refused: ${r.reason}`); return r.next; };
 const refuse = (s, dir) => { const r = explain(s, dir); assert.ok(!r.ok, 'expected a refusal'); return r.reason; };
 
@@ -131,4 +131,18 @@ test('a single-cell roller and a multi-cell one hand off to each other', () => {
   const after = toGrid(push(S(['@w--U-----', '----U-----', '----------', 'E---------']), 'r'));
   assert.equal(after[0], '-@-w-----U', 'the bin stopped against the rug, which rolled on');
   assert.equal(after[1], '---------U');
+});
+
+test('a pane breaks only when a thing goes on into its cell, never when one stops beside it', () => {
+  const pane = (grid, water) => toGrid(push(S(grid, water), 'r')).join('').includes('g');
+  for (const [why, grid] of [
+    ['a can, one cell', ['-----', '@c-g-', '-----', '-----', '----E']],
+    ['a couch, one cell', ['-----', '@F-g-', '-F---', '-----', '----E']],
+    ['a bicycle pushed across its wheels', ['-----', '@Y-g-', '-Y---', '-----', '----E']],
+  ]) assert.ok(pane(grid), `${why} stops beside the pane`);
+  for (const [why, grid, water] of [
+    ['a can flush against it', ['-----', '@cg--', '-----', '-----', '----E']],
+    ['a can slid on grease', ['------', '@c--g-', '------', '------', '-----E'], ['------', '--%%--', '------', '------', '------']],
+    ['a couch slid on grease', ['------', '@F--g-', '-F----', '------', '-----E'], ['------', '--%%--', '--%%--', '------', '------']],
+  ]) assert.ok(!pane(grid, water), `${why} breaks the pane`);
 });

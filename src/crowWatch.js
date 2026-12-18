@@ -105,7 +105,7 @@ export function pieceEvents(r, dir) {
       if (o === JUG && to === JUG_EMPTY) out.add('piece.jugPours');
       if (!d) continue;
       if (lane === BODY_LANE && o === FURNITURE) out.add('piece.couch');
-      const rolled = lane !== CART_LANE && inGrid(before, x, y) && rollsHere(before, x, y, sign(m.dx), sign(m.dy));
+      const rolled = lane !== CART_LANE && inGrid(before, x, y) && rollsHere(before, x, y, sign(m.dx));
       if (rolled) {
         roll = Math.max(roll, d);
         if (o === WHEELIE || o === WHEELIE_EMPTY) out.add('piece.wheelieRolls');

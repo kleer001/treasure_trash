@@ -2,8 +2,8 @@
 // shatter, the water a thing stirs on its way into the water, a cabinet's drawer, and a soak. A clip starts when the rules report
 // its step, takes the sprites it draws so they wait under it, and ends when its drawing does. Nothing here touches the
 // page: the sprite set, the stage, the clock and the frame length come in at the boundary.
-import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, arrivesAt, isGlass, cabinetFace, isCabinetOpen } from './rules.js';
-import { shedOf, dressPiles, liquidOf } from './stage.js';
+import { BAG, TRASH, PANE, SPONGE, DIRS, inGrid, cell, restsOn, spanRestsOn, isGlass, cabinetFace, isCabinetOpen } from './rules.js';
+import { shedOf, dressPiles, liquidOf, beatCells } from './stage.js';
 import { SOAK, soakAt } from './art/soaked.js';
 import { moveStart } from './art/press.js';
 import { onTwos, keyAt } from './art/timing.js';
@@ -54,6 +54,12 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
     }
   }
 
+  /** The share of the beat of `step` that passes before a thing it moves comes to rest on `at`; 0 when none does. */
+  const arrival = (step, [x, y]) => {
+    const m = step.moved.find(e => spanRestsOn(e).some(p => p[0] === x && p[1] === y));
+    return m ? ((m.wait ?? 0) + Math.abs(m.dx) + Math.abs(m.dy)) / beatCells(step) : 0;
+  };
+
   // The clip draws the pane and the glass it breaks into, and lays their ground while it plays.
   function noteBreak(step, after, frames) {
     for (const gone of step.gone.filter(g => g.o === PANE)) {
@@ -63,7 +69,7 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       const [tx, ty] = out.cells[0], [bx, by] = out.blow;
       const dir = Object.keys(DIRS).find(d => DIRS[d][0] === bx && DIRS[d][1] === by);
       breaks.push({ pane: sprites().find(sp => sp.handle === gone.handle), at: [tx, ty],
-        t0: clock() + (arrivesAt(step, [fx - bx, fy - by]) ? frames * frame : 0),
+        t0: clock() + arrival(step, [fx - bx, fy - by]) * frames * frame,
         ...art.shatter({ dir, from: [fx, fy], to: [tx, ty], has: (x, y) => inGrid(after, x, y) && isGlass(cell(after, x, y)) }) });
     }
   }
@@ -91,11 +97,11 @@ export function createClips({ pixel, art, stage, clock, since, frame }) {
       && (s.handle === g.handle || (g.ref !== null && s.spent && s.ref === g.ref))));
     const slides = !open && step.moved.some(m => cabinetFace(m.o) && (m.dx || m.dy));
     const at = open ? step.gone.find(g => cabinetFace(g.o)).cells[0] : e.cells[0];
-    const knocked = open && arrivesAt(step, [at[0] - f[0], at[1] - f[1]]);
+    const knocked = open ? arrival(step, [at[0] - f[0], at[1] - f[1]]) : 0;
     const way = open ? 'open' : 'shut';
     const mover = slides ? hide.find(s => s && (s.tx !== s.ax || s.ty !== s.ay)) : null;
     drawers.push({ sp, hide, face, way, rest: [sp.tx, sp.ty], at, slide: slides ? f : [0, 0],
-      shove: open || slides ? f : [-f[0], -f[1]], t0: clock() + (knocked ? frames * frame : 0),
+      shove: open || slides ? f : [-f[0], -f[1]], t0: clock() + knocked * frames * frame,
       mover, end: drawerEnd(DRAWER, way) });
   }
 

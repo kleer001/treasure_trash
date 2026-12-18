@@ -201,7 +201,7 @@ const holding = stage => {
  */
 export function applyStep(stage, step, racTo = null, board = null) {
   for (const sp of stage.sprites) {
-    sp.ax = sp.x; sp.ay = sp.y; sp.tx = sp.x; sp.ty = sp.y; sp.nudge = null;
+    sp.ax = sp.x; sp.ay = sp.y; sp.tx = sp.x; sp.ty = sp.y; sp.nudge = null; sp.wait = 0;
   }
 
   // Every sprite is resolved before any of them is changed, by the handle its entry names rather
@@ -231,7 +231,7 @@ export function applyStep(stage, step, racTo = null, board = null) {
     carriage.set(sp.ref, m);
     const riding = stage.sprites.filter(s => s.parent === sp.ref);
     for (const load of riding) {
-      load.tx = load.ax + m.dx; load.ty = load.ay + m.dy;
+      load.tx = load.ax + m.dx; load.ty = load.ay + m.dy; load.wait = m.wait ?? 0;
       load.heading = wayOf(m.dx, m.dy) ?? load.heading;
     }
     // Cargo takes the cart's pivot, so it swings with the cart rather than spinning on its own middle.
@@ -244,7 +244,7 @@ export function applyStep(stage, step, racTo = null, board = null) {
 
   step.moved.forEach((m, i) => {
     const sp = targets[i], rests = m.becomes, way = wayOf(m.dx, m.dy);
-    sp.tx = sp.ax + m.dx; sp.ty = sp.ay + m.dy;
+    sp.tx = sp.ax + m.dx; sp.ty = sp.ay + m.dy; sp.wait = m.wait ?? 0;
     if (way) sp.heading = way;
     if (LIES.has(rests) && m.o !== rests) sp.lie = spilled(step, m);
     // Converted in place, so it keeps its draw seed and does not pop.
@@ -324,10 +324,14 @@ const FILL_AT = 0.6;
  * With `cells = 0` a nudge and a deflate keep the beat's own time. A nudged sprite has no distance
  * to normalise by, and a deflating one is timed by the beat that consumed it.
  */
-export function advance(stage, u, cells = 0) {
+export function advance(stage, beat, cells = 0) {
   for (const sp of stage.sprites) {
     const d = Math.abs(sp.tx - sp.ax) + Math.abs(sp.ty - sp.ay);
-    const su = cells && d ? Math.min(1, (u * cells) / d) : u;
+    // A sprite that waits for a blow sits still for its wait, in cells, and keeps the rest of the
+    // beat for itself.
+    const w = cells ? sp.wait ?? 0 : 0;
+    const u = w ? clamp((beat * cells - w) / (cells - w), 0, 1) : beat;
+    const su = cells && d ? clamp((beat * cells - w) / d, 0, 1) : u;
     sp.x = sp.ax + (sp.tx - sp.ax) * su;
     sp.y = sp.ay + (sp.ty - sp.ay) * su;
     sp.along = su;
@@ -344,11 +348,11 @@ export function advance(stage, u, cells = 0) {
     // A falling sprite keeps its full size on the way, or it would read as vanishing. A rolling
     // one travels at the pace of the beat, so it arrives with whatever it rolled beside.
     if (sp.falls) {
-      const arrive = cells && d && d < cells ? d / cells : FALL_AT;
-      const fly = Math.min(1, u / arrive);
+      const arrive = cells && d && w + d < cells ? (w + d) / cells : FALL_AT;
+      const fly = arrive === FALL_AT ? Math.min(1, u / arrive) : su;
       sp.x = sp.ax + (sp.tx - sp.ax) * fly;
       sp.y = sp.ay + (sp.ty - sp.ay) * fly;
-      sp.deflate = clamp((1 - u) / (1 - arrive), 0, 1);
+      sp.deflate = clamp((1 - beat) / (1 - arrive), 0, 1);
     }
   }
 }
@@ -430,7 +434,7 @@ export function pileLook(seed) {
 // --- the timeline -------------------------------------------------------------------------
 
 /** The furthest any one thing travels in a step, in cells. */
-const dist = st => Math.max(1, ...st.moved.map(m => Math.abs(m.dx) + Math.abs(m.dy)));
+export const beatCells = st => Math.max(1, ...st.moved.map(m => (m.wait ?? 0) + Math.abs(m.dx) + Math.abs(m.dy)));
 
 const rolls = st => st.moved.some(m =>
   laneOf(m.handle) === CART_LANE);
@@ -457,8 +461,8 @@ export function timeline(r, cellTime) {
       segs.push({ items: run, cells: run.length, dur: run.length * cellTime, roll: true, pace: 1 });
     } else {
       const it = entry(i++);
-      const roll = it.step.impact === true || dist(it.step) > 1;
-      const beats = (roll ? dist(it.step) : 1) + (drops(it.step) ? 2 : 0);
+      const roll = it.step.impact === true || beatCells(it.step) > 1;
+      const beats = (roll ? beatCells(it.step) : 1) + (drops(it.step) ? 2 : 0);
       segs.push({ items: [it], cells: beats, dur: beats * cellTime, roll, pace: roll ? beats : 0 });
     }
   }

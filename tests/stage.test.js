@@ -420,3 +420,19 @@ test('a thing that rolls down a grate keeps pace with the train it rolls in', ()
     assert.equal(front.deflate, 1, `whole at ${u}`);
   }
 });
+
+test('a thing struck down a chain keeps still until the thing before it has rolled up to it', () => {
+  const s = S(['#------------#', '#-@h-o-o-----#', '#-----------E#']);
+  const r = explain(s, 'r', { trace: true });
+  const stage = stageFrom(s, 1);
+  applyStep(stage, r.steps[0], r.frames[1].rac, r.frames[0]);
+  settle(stage);
+  const step = r.steps[1], [near, far] = of(stage, TIRE_H).sort((a, b) => a.x - b.x);
+  applyStep(stage, step, r.frames[2].rac, r.frames[1]);
+  const cells = timeline({ steps: [step], frames: r.frames.slice(1) }, CELL_MS)[0].cells;
+  advance(stage, 1 / cells, cells);
+  assert.equal(near.x, 6, 'the first tyre has arrived');
+  assert.equal(far.x, 7, 'and the second has not yet set off');
+  advance(stage, 1, cells);
+  assert.equal(far.x, 12);
+});
