@@ -6,6 +6,7 @@ import { toState } from '../src/format.js';
 import { stageFrom, applyStep, settle, timeline, CELL_MS } from '../src/stage.js';
 import { createClips } from '../src/clips.js';
 import { SOAK } from '../src/art/soaked.js';
+import { SINK_FRAMES } from '../src/art/timing.js';
 import { createPixelSprites, PIXEL_CELL } from '../src/pixel.js';
 import { REST as REST_LOOK } from '../src/art/afloat.js';
 import { drawOccupant } from '../src/sprites.js';
@@ -72,6 +73,7 @@ const files = ['assets', 'items', 'look', 'objects', 'wheelie', 'jug'];
 const pixelArt = Object.fromEntries(names.map((k, i) => [k, JSON.parse(readFileSync(new URL(`../src/art/${files[i]}.json`, import.meta.url)))]));
 const ctx = { out: [], fillStyle: '', fillRect(x, y, w, h) { this.out.push([x, y, w, h, this.fillStyle]); } };
 const SP = createPixelSprites({ ctx, art: pixelArt });
+const paint = draw => { ctx.out = []; draw(); return ctx.out; };
 
 test('a lone splash draws nothing', () => {
   ctx.out = [];
@@ -142,7 +144,7 @@ const AT_REST = {
 };
 
 const POND = room(['##########', '#~~~~----#', '#~~~~----#', '#~~~~----#', '#@------E#', '##########']);
-const drawnAt = (draw, x, y) => { ctx.out = []; draw(SP, x, y); return ctx.out.map(([px, py, , , col]) => [px - x * PIXEL_CELL, py - y * PIXEL_CELL, col]); };
+const drawnAt = (draw, x, y) => paint(() => draw(SP, x, y)).map(([px, py, , , col]) => [px - x * PIXEL_CELL, py - y * PIXEL_CELL, col]);
 
 test('a soaked sponge or sheet on dry floor looks as it does standing in the water', () => {
   SP.setBoard(POND);
@@ -217,6 +219,22 @@ test('each dump takes the one kind it sheds', () => {
   assert.throws(() => SP.shedFor(CAN_EMPTY, { o: TRASH }), /sheds 4\b/);
 });
 
+const pixelsOf = draw => paint(draw).map(p => p.join()).sort();
+
+for (const [name, o] of [['can', CAN_EMPTY], ['recycle bin', BIN_EMPTY], ['wheelie bin', WHEELIE_EMPTY]]) {
+  test(`a ${name} that dumps onto a grate plays as onto the floor, then its contents go down quickly`, () => {
+    const spec = { container: { lie: 'r', heading: 'r', along: 1, seed: 1, x: 5, y: 4 }, shed: { seed: 2 },
+      from: [4, 4], to: [5, 4], shedTo: [6, 4], moveFrames: 7 };
+    const floor = SP.dump(o, spec), grate = SP.dump(o, { ...spec, down: true });
+    const at = (clip, f) => pixelsOf(() => clip.draw(f));
+    assert.deepEqual(at(grate, 0), at(floor, 0), 'it starts as on the floor');
+    const last = at(grate, grate.end), kept = new Set(at(floor, floor.end));
+    assert.ok(last.every(p => kept.has(p)), 'it ends with nothing the floor does not have');
+    assert.ok(Array.from({ length: grate.end }, (_, f) => at(grate, f).length).some(n => n > last.length), 'its contents show before they go');
+    assert.ok(grate.end <= floor.end + SINK_FRAMES + 1, 'and they go quickly');
+  });
+}
+
 const soakClips = stage => {
   const clock = { now: 0 }, F = 1000 / 60, calls = [];
   const clips = createClips({ pixel: true, stage: () => stage, clock: () => clock.now * F, since: t0 => clock.now * F - t0, frame: F,
@@ -286,7 +304,7 @@ test('glass broken onto tar or grease draws that ground under it the whole time 
 test('a pane broken on a filled cell ends as the glass that the board then draws there', () => {
   const before = toState({ id: 'g', grid: ['@g--E'], water: ['--=--'] });
   const after = explain(before, 'r').next;
-  const drawn = draw => { ctx.out = []; draw(); return new Map(ctx.out.map(([x, y, ...rest]) => [`${x},${y}`, rest])); };
+  const drawn = draw => new Map(paint(draw).map(([x, y, ...rest]) => [`${x},${y}`, rest]));
   SP.setBoard(before);
   const clip = SP.shatter({ dir: 'r', from: [1, 0], to: [2, 0], has: (x, y) => x === 2 && y === 0 });
   SP.setBoard(after);

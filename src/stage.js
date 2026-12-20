@@ -13,7 +13,7 @@ import { NONE, cell, cartCells, pieceCells, isCart, isMultiCell,
 import { handleAt, anchorOf, laneOf,
          CART_LANE, BODY_LANE, RAC_LANE, LOOSE_LANE, isBodyLane } from './handles.js';
 import { mulberry32 } from './rng.js';
-import { FRAME_RATE, clamp } from './art/timing.js';
+import { FRAME_RATE, FRAME_MS, SINK_FRAMES, clamp, evenEnd } from './art/timing.js';
 
 export const CART = 'cart', COUCH = 'couch', RACCOON = 'raccoon', SPLASH = 'splash';
 
@@ -308,9 +308,6 @@ export function applyStep(stage, step, racTo = null, board = null) {
   for (const sp of stage.sprites) sp.handle = spriteHandle(sp);
 }
 
-/** A falling sprite that does not roll finishes its travel at this share of the beat, then drops. */
-const FALL_AT = 1 / 3;
-
 /** The ground changes once the trash has crossed into the canal, so the water answers the trash. */
 const FILL_AT = 0.6;
 
@@ -323,8 +320,10 @@ const FILL_AT = 0.6;
  *
  * With `cells = 0` a nudge and a deflate keep the beat's own time. A nudged sprite has no distance
  * to normalise by, and a deflating one is timed by the beat that consumed it.
+ *
+ * `after` is how long the beat has been over, in cells of travel time.
  */
-export function advance(stage, beat, cells = 0) {
+export function advance(stage, beat, cells = 0, after = 0) {
   for (const sp of stage.sprites) {
     const d = Math.abs(sp.tx - sp.ax) + Math.abs(sp.ty - sp.ay);
     // A sprite that waits for a blow sits still for its wait, in cells, and keeps the rest of the
@@ -345,14 +344,10 @@ export function advance(stage, beat, cells = 0) {
       sp.soak = fly;
       sp.fill = clamp((u - FILL_AT) / (1 - FILL_AT), 0, 1);
     }
-    // A falling sprite keeps its full size on the way, or it would read as vanishing. A rolling
-    // one travels at the pace of the beat, so it arrives with whatever it rolled beside.
     if (sp.falls) {
-      const arrive = cells && d && w + d < cells ? (w + d) / cells : FALL_AT;
-      const fly = arrive === FALL_AT ? Math.min(1, u / arrive) : su;
-      sp.x = sp.ax + (sp.tx - sp.ax) * fly;
-      sp.y = sp.ay + (sp.ty - sp.ay) * fly;
-      sp.deflate = clamp((1 - beat) / (1 - arrive), 0, 1);
+      const arrive = cells && d && w + d < cells ? (w + d) / cells : 1, n = Math.max(1, cells);
+      const since = sp.sunk === undefined ? (beat - arrive) * n : sp.sunk + beat * n;
+      sp.deflate = clamp(1 - (since + after) / SINK, 0, 1);
     }
   }
 }
@@ -371,11 +366,13 @@ const HIT = 0.62;
 /** `bump` is zero at both ends, so a nudged sprite lands on the cell the board says it is on. */
 export const bump = u => (u < HIT ? u / HIT : Math.pow(1 - (u - HIT) / (1 - HIT), 2));
 
-export function settle(stage) {
+/** With `keep`, what is still going down a grate stays, for a beat that the next one follows at once. */
+export function settle(stage, keep = false) {
   advance(stage, 1);
   for (const sp of stage.sprites) if (sp.covers && sp.under) stage.covered.set(handleAt([sp.tx, sp.ty], COVER), sp.under);
-  stage.sprites = stage.sprites.filter(sp => !sp.dying && !sp.spent);
+  stage.sprites = stage.sprites.filter(sp => !sp.dying && (!sp.spent || (keep && sp.falls && sp.deflate > 0)));
   for (const sp of stage.sprites) {
+    if (sp.spent) sp.sunk = (1 - sp.deflate) * SINK;
     sp.nudge = null;                       // it landed; the next beat starts from the board
     sp.rattle = null; sp.tilt = 0; sp.pivot = null;
     sp.x = sp.tx; sp.y = sp.ty;
@@ -439,15 +436,21 @@ export const beatCells = st => Math.max(1, ...st.moved.map(m => (m.wait ?? 0) + 
 const rolls = st => st.moved.some(m =>
   laneOf(m.handle) === CART_LANE);
 
-/** A drop gets beats of its own, since crammed into one it reads as cut rather than as falling. */
-const drops = st => st.gone.some(g => g.effect === 'falls');
+/** The time a segment of `items` lasts after its things stop, for what goes down a grate. */
+const sinkTime = items => (items.some(it => it.step.gone.some(g => g.effect === 'falls')) ? SINK_FRAMES * FRAME_MS : 0);
 
 export const CELL_MS = 7 * 1000 / FRAME_RATE;
+const SINK = SINK_FRAMES * FRAME_MS / CELL_MS;
+
+// The clock runs on twos. A beat that ended part-way through a tick would move its things less in
+// its last tick than in the ones before, which reads as easing into the stop.
+const wholeTicks = ms => evenEnd(Math.round(ms / FRAME_MS)) * FRAME_MS;
 
 /**
  * Returns the traced action `r` cut into the segments a clock can play.
  *
- * `cellTime` is milliseconds per cell of travel.
+ * `cellTime` is milliseconds per cell of travel. A segment's things travel for `move` ms, and it
+ * lasts `dur` ms.
  */
 export function timeline(r, cellTime) {
   const segs = [];
@@ -458,12 +461,13 @@ export function timeline(r, cellTime) {
       const run = [];
       while (i < r.steps.length && rolls(r.steps[i])) run.push(entry(i++));
       // `pace` is cells per item — what one beat's worth of `u` buys.
-      segs.push({ items: run, cells: run.length, dur: run.length * cellTime, roll: true, pace: 1 });
+      const move = wholeTicks(run.length * cellTime);
+      segs.push({ items: run, cells: run.length, move, dur: move + sinkTime(run), roll: true, pace: 1 });
     } else {
       const it = entry(i++);
       const roll = it.step.impact === true || beatCells(it.step) > 1;
-      const beats = (roll ? beatCells(it.step) : 1) + (drops(it.step) ? 2 : 0);
-      segs.push({ items: [it], cells: beats, dur: beats * cellTime, roll, pace: roll ? beats : 0 });
+      const beats = roll ? beatCells(it.step) : 1, move = wholeTicks(beats * cellTime);
+      segs.push({ items: [it], cells: beats, move, dur: move + sinkTime([it]), roll, pace: roll ? beats : 0 });
     }
   }
   return segs;

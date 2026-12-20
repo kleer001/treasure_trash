@@ -23,7 +23,7 @@ export function createBoxTip({ T, still, LAY, STYLE, SPREAD }) {
   /** Returns the clip of the box of draw seed `seed` shoved `dir` from cell `from` to `to`, its trash landing as the pile
    *  of seed `pileSeed` on cell `pileAt`. `layers(f, along)` is the clip `f` frames from the start of
    *  the move as `[foot, px]` pairs in px on the room, where `along` is how far along its move the box
-   *  is, 0 to 1. `end` is the first frame drawn at rest. */
+   *  is, 0 to 1, and the pile's pair has a third item, `'shed'`. `end` is the first frame drawn at rest. */
   return ({ dir, from, to, pileAt, seed, pileSeed, moveFrames, k = BOX_TIP }) => {
     const keys = boxKeys(moveFrames, k);
     const O = BOX.restAt(...from, C), end = BOX.restAt(...to, C, dir), f90 = BOX.frame(dir, 90);
@@ -49,7 +49,7 @@ export function createBoxTip({ T, still, LAY, STYLE, SPREAD }) {
       }
       const flung = fling.at(f);
       // The pile lies on the floor, so it goes under what flies over its own cell.
-      if (flung.piles[0].length) out.push([pileAt[1] * C + 1, flung.piles[0]]);
+      if (flung.piles[0].length) out.push([pileAt[1] * C + 1, flung.piles[0], 'shed']);
       for (const a of flung.air) {
         if (a.up) out.push([a.foot, a.px.map(([x, y]) => [a.x + x, a.y + y, SHADOW])]);
         out.push([a.foot, moved(a.px, a.x, a.y - a.up)]);

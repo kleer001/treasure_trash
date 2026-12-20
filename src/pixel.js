@@ -4,7 +4,7 @@
 import { C, FLOOR, SEAM } from './art/flight.js';
 import { createTrash, pileLayout, drawPile, hexPixels } from './art/pile.js';
 import { wallTile } from './art/room.js';
-import { createStills } from './art/stills.js';
+import { createStills, at, moved } from './art/stills.js';
 import { createCanTip } from './art/canTip.js';
 import { createJugTip, bakedJug } from './art/jugTip.js';
 import { createBagRip } from './art/bagRip.js';
@@ -35,6 +35,8 @@ import { LOOKS, slickCell } from './art/slick.js';
 import { GLASS_LOOK, FILLED_GLASS_LOOK, glassCell, seenOver } from './art/glass.js';
 import { ACTIONS, draw, mirror } from './art/cartoon.js';
 import { VIEW, place } from './art/press.js';
+import { shrunk } from './art/stretch.js';
+import { SINK_FRAMES, evenEnd, onTwos } from './art/timing.js';
 import { cell, inGrid, BAG, TRASH, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, JUG, JUG_EMPTY, WHEELIE_EMPTY, PANE, GREASE, TAR, GLASS } from './rules.js';
 
 export const PIXEL_CELL = C;
@@ -177,17 +179,28 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     if (!decoded.has(f)) decoded.set(f, hexPixels(f.rows, f.w, W.palette).map(([x, y, c]) => [f.x + x, f.y + y, c]));
     return decoded.get(f);
   };
-  const drawLayers = (layers, f, along) => { for (const [, px] of layers(f, along).sort((a, b) => a[0] - b[0])) put(px, 0, 0); };
+  /** `rest` is the frame from which the pair marked `'shed'` goes down a grate, or null when it stays. */
+  const drawLayers = (layers, f, along, rest = null) => {
+    for (const [, px, shed] of layers(f, along).sort((a, b) => a[0] - b[0])) put(shed && rest !== null && f >= rest ? sunk(px, f - rest) : px, 0, 0);
+  };
+  /** `px` `f` frames after it came to rest on a grate. */
+  const sunk = (px, f) => shrunk(px, 1 - onTwos(f) / SINK_FRAMES);
+  /** The dump clip of tip clip `{ layers, end }`, whose contents come to rest at frame `rest`, for a
+   *  container `along` of the way through its move. */
+  const tipped = ({ layers, end }, rest, down, along) => ({
+    end: down ? Math.max(end, evenEnd(rest + SINK_FRAMES)) : end,
+    draw: f => drawLayers(layers, f, along, down ? rest : null),
+  });
   /** One row per container kind once it has emptied. `sheds` is the kind that comes out of it, and
    *  `spentAtLanding` is set when that kind is spent as it lands. `draw(spec)` gives the clip, `{ end,
-   *  draw(f), ground?(f) }`, drawn `f` screen frames from the start of its move, or `null` when it
-   *  cannot draw where its contents went. */
+   *  draw(f), ground?(f) }`, drawn `f` screen frames from the start of its move. `down` is set when
+   *  the contents land on a grate. */
   const DUMPS = {
     [CAN_EMPTY]: {
       sheds: BAG,
       draw: ({ container, from, to, shedTo, moveFrames, down }) => {
-        const { layers, end } = tipClip({ dir: container.lie, from, to, bagTo: shedTo, moveFrames, down });
-        return { end, draw: f => drawLayers(layers, f, container.along) };
+        const clip = tipClip({ dir: container.lie, from, to, bagTo: shedTo, moveFrames });
+        return tipped(clip, clip.keys.rest, down, container.along);
       },
     },
     [JUG_EMPTY]: {
@@ -201,17 +214,18 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
     [BIN_EMPTY]: {
       sheds: TRASH,
       draw: ({ container, shed, from, to, shedTo, moveFrames, down }) => {
-        if (down) return null;
-        const { layers, end } = boxClip({ dir: container.lie, from, to, pileAt: shedTo, seed: container.seed, pileSeed: shed.seed, moveFrames });
-        return { end, draw: f => drawLayers(layers, f, container.along) };
+        const clip = boxClip({ dir: container.lie, from, to, pileAt: shedTo, seed: container.seed, pileSeed: shed.seed, moveFrames });
+        return tipped(clip, clip.keys.last, down, container.along);
       },
     },
     [WHEELIE_EMPTY]: {
       sheds: BAG,
-      draw: ({ container: c, down }) => (down ? null : {
-        end: W.dump.r.length * 2,
-        draw: f => { const fs = W.dump[c.heading]; put(wheelieFrame(fs[Math.min(fs.length - 1, Math.floor(f / 2))]), P(c.x), P(c.y)); },
-      }),
+      draw: ({ container: c, shedTo: [bx, by], down }) => {
+        const fs = W.dump[c.heading], rest = fs.length * 2, bag = moved(A.bag.px, ...at(A.bag, bx, by));
+        const layers = f => [[P(c.y) + C, moved(wheelieFrame(fs[Math.min(fs.length - 1, Math.floor(f / 2))]), P(c.x), P(c.y))],
+          ...(down && f >= rest ? [[(by + 1) * C, bag, 'shed']] : [])];
+        return tipped({ layers, end: rest }, rest, down, c.along);
+      },
     },
   };
   const rowOf = o => {
@@ -289,7 +303,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
       if (row.sheds !== kind) throw new Error(`container kind ${o} sheds ${kind}, and its dump takes ${row.sheds}`);
       return row;
     },
-    /** The clip of `o`'s dump for `spec`, or `null` when it cannot draw where the contents went. */
+    /** The clip of `o`'s dump for `spec`. */
     dump(o, spec) { return rowOf(o).draw(spec); },
     /** The clip of a torn bag from `createBagRip`, each layer's `px` given as `paint()`. */
     rip(spec) {

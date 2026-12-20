@@ -5,7 +5,7 @@ import { C } from './flight.js';
 import { press } from './press.js';
 import { pileLayout, SHADOW } from './pile.js';
 import { moved } from './stills.js';
-import { stretch } from './stretch.js';
+import { resized, stretch } from './stretch.js';
 import { INK } from './tip.js';
 import { createToPile } from './toPile.js';
 import { N4 } from './spread.js';
@@ -38,8 +38,6 @@ export function ripKeys(k = RIP) {
 /** Returns the clip for the bag drawing `BAG`, whose last row is the shadow it stands on. `LAY` and `STYLE`
  *  are the ones the piles are drawn with at rest, so the clip lands on the drawing the sprites make. */
 export function createBagRip({ T, BAG, LAY, STYLE }) {
-  const GRID = Array.from({ length: BAG.h }, () => Array(BAG.w).fill(null));
-  for (const [x, y, c] of BAG.px) GRID[y][x] = c;
   const toPile = createToPile({ T, LAY, STYLE });
 
   /** `layers(t)` is the clip `t` frames into the move, as `{ kind, foot, px }`: `kind` is `bag`,
@@ -54,10 +52,9 @@ export function createBagRip({ T, BAG, LAY, STYLE }) {
     const bagAt = q => {
       const across = dx !== 0, sq = Math.round(q * k.squash), bu = Math.round(q * k.bulge);
       const w = BAG.w + (across ? -sq : bu), h = BAG.h + (across ? bu : -sq);
-      const rows = stretch(GRID, h, 1, 1).map(r => stretch(r, w, 1, 1));
       const x = bx * C + Math.floor((C - BAG.w) / 2) + (dx > 0 ? BAG.w - w : dx < 0 ? 0 : Math.floor((BAG.w - w) / 2));
       const y = by * C + C - BAG.h - 1 + (dy < 0 ? 0 : BAG.h - h);
-      return { x, y, w, h, px: rows.flatMap((r, j) => r.flatMap((c, i) => (c ? [[i, j, c]] : []))) };
+      return { x, y, ...resized(BAG, w, h, 1, 1) };
     };
 
     const piles = cells.map(([x, y]) => {

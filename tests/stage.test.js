@@ -12,6 +12,7 @@ import {
   stageFrom, applyStep, advance, settle, rollEase, easeOut, pileLook, bump, NUDGE, dressPiles, timeline, CELL_MS,
   CART, COUCH, RACCOON,
 } from '../src/stage.js';
+import { FRAME_MS } from '../src/art/timing.js';
 
 const S = (grid, cart, water) => toState({ id: 't', grid, cart, water });
 const rolled = step => step.moved.some(m => laneOf(m.handle) === CART_LANE);
@@ -316,29 +317,58 @@ test('easeOut is the other envelope: it arrives slowing down', () => {
   assert.ok(last < mid, 'it is slower at the end than in the middle');
 });
 
-test('what goes down a grate arrives first, then drops', () => {
+test('what goes down a grate moves as it would onto the floor, then shrinks', () => {
   const stage = { sprites: [], nextId: 0 };
   applyStep(stage, {
     moved: [], impact: false,
-    spawned: [arrival({ o: BAG, cells: [[3, 1]], from: [1, 1] })],
+    spawned: [arrival({ o: BAG, cells: [[3, 1]], from: [1, 1] }), arrival({ o: TRASH, cells: [[3, 2]], from: [1, 2] })],
     gone: [removal({ o: BAG, cells: [[3, 1]], effect: 'falls' })],
   });
-  const [bag] = stage.sprites;
+  const [bag, floor] = stage.sprites;
   assert.equal(bag.falls, true);
   assert.equal(bag.spent, true, 'the board never received it');
 
-  advance(stage, 0.3);
-  assert.equal(bag.deflate, 1, 'still whole while it is travelling');
-  assert.ok(bag.x > 1 && bag.x < 3, 'and on its way');
-
-  advance(stage, 0.6);
-  assert.equal(bag.x, 3, 'over the grate before it starts to go');
-  assert.ok(bag.deflate < 1 && bag.deflate > 0, 'and going');
-
-  advance(stage, 1);
-  assert.equal(bag.deflate, 0, 'gone by the end of the beat');
+  for (const u of [0.3, 0.6, 1]) {
+    advance(stage, u);
+    assert.equal(bag.x, floor.x, `at ${u}`);
+    assert.equal(bag.deflate, 1, `whole at ${u}`);
+  }
+  advance(stage, 1, 0, 0.3);
+  assert.ok(bag.deflate < 1 && bag.deflate > 0, 'going once it is there');
+  advance(stage, 1, 0, 1);
+  assert.equal(bag.deflate, 0, 'gone within a cell of travel time');
   settle(stage);
-  assert.deepEqual(stage.sprites, [], 'and off the stage');
+  assert.deepEqual(stage.sprites, [floor], 'and off the stage');
+});
+
+test('a beat that ends in a grate keeps the travel of the floor, and adds only the time to go down', () => {
+  const s = (water = null) => S(['@C--E', '-----'], null, water);
+  const [floor] = timeline(explain(s(), 'r', { trace: true }), CELL_MS);
+  const [grate] = timeline(explain(s(['--O--', '-----']), 'r', { trace: true }), CELL_MS);
+  assert.ok(grate.items[0].step.gone.some(g => g.effect === 'falls'));
+  assert.deepEqual([grate.cells, grate.move, grate.pace], [floor.cells, floor.move, floor.pace]);
+  assert.ok(grate.dur > floor.dur && grate.dur <= floor.dur + CELL_MS, 'and goes down quickly');
+});
+
+test('a thing that a skateboard train drops in a grate goes on shrinking through the steps after', () => {
+  const s = toState({ id: 't', grid: ['#@o-----#', '#E#######'], cart: ['---PP----', '---------'], water: ['----O----', '---------'] });
+  const r = explain(s, 'r', { trace: true });
+  const [seg] = timeline(r, CELL_MS);
+  const k = seg.items.findIndex(it => it.step.gone.some(g => g.effect === 'falls'));
+  assert.ok(seg.roll && k >= 0 && k < seg.items.length - 1, 'it drops part-way through a run of steps');
+  assert.ok(seg.dur > seg.move, 'and the run gives it time to go');
+  const stage = stageFrom(s, 1);
+  for (const it of seg.items.slice(0, k + 1)) { settle(stage, true); applyStep(stage, it.step, it.racTo, it.board); }
+  advance(stage, 1, 1);
+  const tyre = stage.sprites.find(sp => sp.falls);
+  assert.equal(tyre.deflate, 1, 'whole when it gets there');
+  settle(stage, true);
+  assert.ok(stage.sprites.includes(tyre), 'still there as the next step starts');
+  applyStep(stage, seg.items[k + 1].step, seg.items[k + 1].racTo, seg.items[k + 1].board);
+  advance(stage, 0.5, 1);
+  assert.ok(tyre.deflate < 1 && tyre.deflate > 0, 'and shrinking');
+  settle(stage);
+  assert.ok(!stage.sprites.includes(tyre), 'gone once the action settles');
 });
 
 test('a thing that travels into a grate is taken once, not deflated on the way as well', () => {
@@ -352,10 +382,10 @@ test('a thing that travels into a grate is taken once, not deflated on the way a
   assert.equal(can.falls, true);
   assert.ok(!can.dying, 'the drop is the whole of how it leaves');
 
-  advance(stage, 0.3);
-  assert.equal(can.deflate, 1, 'still whole while it is travelling');
   advance(stage, 1);
-  assert.equal(can.deflate, 0, 'and all the way down by the end of the beat');
+  assert.equal(can.deflate, 1, 'still whole when it gets there');
+  advance(stage, 1, 0, 1);
+  assert.equal(can.deflate, 0, 'and all the way down soon after');
   settle(stage);
   assert.equal(of(stage, CAN_FULL).length, 0, 'off the stage');
 });
@@ -435,4 +465,13 @@ test('a thing struck down a chain keeps still until the thing before it has roll
   assert.equal(far.x, 7, 'and the second has not yet set off');
   advance(stage, 1, cells);
   assert.equal(far.x, 12);
+});
+
+test('every beat lasts a whole number of ticks of a clock on twos', () => {
+  for (const gap of [2, 3, 4, 5, 6]) {
+    const grid = ['@--', 'w--', ...Array(gap - 1).fill('---'), 'x--', '--E'];
+    const r = explain(toState({ id: 't', grid }), 'd', { trace: true });
+    assert.ok(r.ok);
+    for (const seg of timeline(r, CELL_MS)) assert.equal(Math.round(seg.dur / FRAME_MS) % 2, 0, `a roll of ${gap - 1}`);
+  }
 });

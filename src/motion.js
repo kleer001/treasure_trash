@@ -99,19 +99,20 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
   function stepMv(){
     const seg = anim.segs[anim.si], e = since(anim.t0);
     if(e < 0) return true;
-    const t = Math.min(1, e / seg.dur);
+    const t = Math.min(1, e / seg.move);
     const d = (drawnBeat(seg) ? travelAt(pose.segs, poseAt())
       : seg.roll ? rollEase(t, seg.cells) : easeOut(t)) * seg.items.length;
     const k = Math.min(seg.items.length - 1, Math.floor(d));
     while(anim.k < k){
-      if(anim.k >= 0) settle(stage);
+      if(anim.k >= 0) settle(stage, true);
       anim.k++;
       const it = seg.items[anim.k];
       board = it.board;
       applyItem(it, moveFrames(seg));
     }
-    advance(stage, slow.matches ? 0 : d - k, seg.pace);
-    if(t < 1) return true;
+    const still = slow.matches;
+    advance(stage, still ? 0 : d - k, seg.pace, still ? 0 : Math.max(0, e - seg.move) / CELL_MS);
+    if(e < seg.dur) return true;
     settle(stage);
     if(++anim.si >= anim.segs.length){ board = state(); return false; }
     board = seg.items.at(-1).next;
@@ -123,7 +124,7 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
   /** How many screen frames a beat of `seg` moves things for. */
   function moveFrames(seg){
     if(drawnBeat(seg)) return moveStop(pose.segs) - moveStart(pose.segs);
-    return Math.round(seg.dur / seg.items.length / FRAME_MS);
+    return Math.round(seg.move / seg.items.length / FRAME_MS);
   }
   function landMv(){
     // The step in flight must land first: `applyStep` finds a sprite by its ANCHOR, so a step left

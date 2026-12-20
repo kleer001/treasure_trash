@@ -29,8 +29,3 @@ test('a can left standing as a deck rolls out from under it tips where it stands
   assert.deepEqual(drawn(layers(0, 0)), placed(still(CAN_FULL, 4, 4)));
   assert.deepEqual(drawn(layers(end, 1)), [...placed(still(CAN_EMPTY, 4, 4, 1, 'l')), ...placed(still(BAG, 3, 4))].sort());
 });
-
-test('a bag that lands on a grate is gone down it by the end', () => {
-  const { layers, end } = clip({ dir: 'r', from: [4, 4], to: [5, 4], bagTo: [6, 4], moveFrames: 7, down: true });
-  assert.deepEqual(drawn(layers(end, 1)), placed(still(CAN_EMPTY, 5, 4, 1, 'r')));
-});

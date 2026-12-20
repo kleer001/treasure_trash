@@ -3,7 +3,7 @@ import { DIRS } from '../rules.js';
 import { C } from './flight.js';
 import { frame, restAt, bagIn, spun, CAN } from './can.js';
 import { at, moved } from './stills.js';
-import { stretch } from './stretch.js';
+import { resized } from './stretch.js';
 import { arc, degAt, evenEnd, fallKeys, onTwos, quadOut } from './timing.js';
 
 /** `hop` is how high the bag arcs and `depth` how far it squashes, in px. */
@@ -28,19 +28,15 @@ export function tracings() {
 export function createCanTip(BAG) {
   const AIR = { ...BAG, px: BAG.px.filter(p => p[1] < BAG.h - 1) };
   const [BX, BY] = bagIn(BAG), MID = [BX + BAG.w / 2, BY + BAG.h / 2];
-  const GRID = Array.from({ length: BAG.h }, () => Array(BAG.w).fill(null));
-  for (const [x, y, c] of BAG.px) GRID[y][x] = c;
   /** Resizes the bag to w × h, nearest pixel, so every pixel stays one of the sprite's own. */
-  const resize = (w, h) => {
-    const rows = stretch(GRID, h, 0, 0).map(r => stretch(r, w, 0, 0));
-    return { w, h, px: rows.flatMap((r, y) => r.flatMap((c, x) => (c ? [[x, y, c]] : []))) };
-  };
+  const resize = (w, h) => resized(BAG, w, h);
 
   /** The clip of a can falling toward `dir` from cell `from` to cell `to`, its bag landing in cell `bagTo`,
    *  its move taking `moveFrames` frames. Returns `{ layers, keys, end }`. `layers(f, along)` is the can and
    *  its bag `f` frames from the start of the move, as `[foot, px]` pairs in px on the room, where `along` is
-   *  how far along the move the can is, 0 to 1. `end` is the first frame drawn at rest. */
-  return ({ dir, from, to, bagTo, moveFrames, down = false, k = TIP }) => {
+   *  how far along the move the can is, 0 to 1, and the landed bag's pair has a third item, `'shed'`. `end` is
+   *  the first frame drawn at rest. */
+  return ({ dir, from, to, bagTo, moveFrames, k = TIP }) => {
     const keys = tipKeys(moveFrames, k), [dx] = DIRS[dir];
     const O = restAt(...from, C), end = restAt(...to, C, dir), f90 = frame(dir, 90);
     const offset = [end[0] - (O[0] + f90.ox), end[1] - (O[1] + f90.oy)];
@@ -71,12 +67,9 @@ export function createCanTip(BAG) {
       if (f < keys.pour) can.push(...air(inCan(f, along), (x, y) => fr.shows(x - P[0], y - P[1])));
       const out = [[gy + fr.s.h, can]];
       if (f >= keys.pour && f < keys.land) { const b = leaving(f); out.push([b.y + BAG.h / 2, air(b, (x, y) => !fr.hides(x - P[0], y - P[1]))]); }
-      if (f >= keys.land && down) {
-        const u = Math.max(0, 1 - (f - keys.land) / (keys.rest - keys.land)), b = resize(Math.round(BAG.w * u), Math.round(BAG.h * u));
-        out.push([(bagTo[1] + 1) * C, moved(b.px, Math.round(landing[0] - b.w / 2), Math.round(landing[1] - b.h / 2))]);
-      } else if (f >= keys.land) {
+      if (f >= keys.land) {
         const sq = f >= keys.rest ? 0 : Math.round(k.depth * (1 - (f - keys.land) / (keys.rest - keys.land))), b = resize(BAG.w + sq, BAG.h - sq);
-        out.push([(bagTo[1] + 1) * C, moved(b.px, ...at(b, ...bagTo))]);
+        out.push([(bagTo[1] + 1) * C, moved(b.px, ...at(b, ...bagTo)), 'shed']);
       }
       return out;
     }

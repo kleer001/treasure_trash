@@ -2,6 +2,8 @@
 import { DIRS } from '../rules.js';
 export const FRAME_RATE = 60;
 export const FRAME_MS = 1000 / FRAME_RATE;
+/** Frames a thing takes to go down a grate, counted from when it is on it. */
+export const SINK_FRAMES = 6;
 export const onTwos = f => f - (f % 2);
 export const evenEnd = end => end + (end % 2);
 export const quadOut = u => 1 - (1 - u) ** 2;
