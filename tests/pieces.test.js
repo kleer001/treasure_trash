@@ -221,9 +221,10 @@ test('shoving one multi-cell piece leaves its neighbours where they are', () => 
   assert.equal(after[1], '-@--UU--YY-', 'and the rug and the bicycle did not');
 });
 
-test('a hit passes through a touching line of rolling things to the far end', () => {
-  assert.deepEqual(toGrid(push(S(['@o--oo---E']), 'r')), ['-@-oo---oE']);
-  assert.deepEqual(toGrid(push(S(['@o--ooo--E']), 'r')), ['-@-ooo--oE']);
+test('a hit rolls a touching line of rolling things as one, as a shove would', () => {
+  assert.deepEqual(toGrid(push(S(['@o--oo---E']), 'r')), ['-@-o---ooE']);
+  assert.deepEqual(toGrid(push(S(['@o--ooo--E']), 'r')), ['-@-o--oooE']);
+  assert.deepEqual(toGrid(push(S(['@o--oo#--E']), 'r')), ['-@-ooo#--E']);
   const pane = push(S(['@o--oog--E']), 'r');
   assert.deepEqual(toGrid(pane), ['-@-ooo---E']);
   assert.deepEqual(toWater(pane), ['-------*--']);

@@ -344,9 +344,9 @@ test('what is not metal stays on the board', () => {
   assert.equal(toGrid(parked(['@q--s---E'], ['----PP---']))[0], '@q--s---E');
 });
 
-test('a thing in the near slot keeps the can behind it aboard', () => {
+test('a thing in the near slot keeps the can behind it aboard, and the magnet comes up to it', () => {
   const s = parked(['@q-sc---E'], ['---PP----']);
-  assert.equal(toGrid(s)[0], '@q-sc---E');
+  assert.equal(toGrid(s)[0], '@-qsc---E');
   assert.equal(held(s), 0);
 });
 
@@ -399,6 +399,13 @@ test('a magnet that goes to stuck metal breaks the pane in its way', () => {
   const s = push(S(['@q--gc--E'], ['-----T---']), 'r');
   assert.equal(toGrid(s)[0], '-@--qc--E');
   assert.equal(toWater(s)[0], '----*T---');
+});
+
+test('a magnet goes to metal that a wall holds, and breaks the pane in its way where it stands', () => {
+  const r = explain(S(['#######', '#E----#', '#-YY--#', '#-#g--#', '#-----#', '#-----#', '#--f--#', '#--@--#', '#######']), 'u');
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.deepEqual(toGrid(r.next).slice(2, 4), ['#-YY--#', '#-#f--#']);
+  assert.deepEqual(toWater(r.next).slice(3, 5), ['---*---', '-------']);
 });
 
 test('a pane between a magnet and what it has no pull on stays whole', () => {

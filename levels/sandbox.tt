@@ -465,3 +465,38 @@
 ##--##
 ######
 :end
+
+:level  S10
+:name   Blows through a rug
+:teach  two tyres that strike one rug at once, and a blow through a rug that cannot move
+:par    10
+:solve  rDurrrDurr
+:note   A sandbox: its par is a walk that was checked press by press, not a minimum. Push, look, undo, and go on to the next.
+:grid
+#########
+#@-----E#
+##FF#O-##
+##--#--##
+##--#UU##
+##OO##O##
+##--#--##
+##--#--##
+##VV#--##
+##--#--##
+##--#-g##
+#########
+:end
+:water
+---------
+---------
+---------
+--%%-----
+--%%-----
+---------
+---------
+---------
+---------
+---------
+---------
+---------
+:end

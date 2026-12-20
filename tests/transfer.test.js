@@ -46,7 +46,7 @@ test('a full bin drops its bag behind it when it stops, whatever set it rolling'
     ['a tyre', '@o-W----', '-@o---$w'],
     ['a tyre, for one cell', '@o-W-#--', '-@o$w#--'],
     ['another bin', '@W-W----', '@$w---$w'],
-    ['a hit through a bin that stays', '@o-WW---', '-@oW--$w'],
+    ['a hit on two touching bins', '@o-WW---', '-@o--$wW'],
     ['a shove that drives a skateboard ahead of it', '@W------', '-@--$w--', { cart: ['--PP----', '--------'] }],
     ['a shove whose front falls down a grate', '@Wo-----', '-@-$w---', { water: ['-----O--', '--------'] }],
   ]) {
@@ -145,4 +145,21 @@ test('a pane breaks only when a thing goes on into its cell, never when one stop
     ['a can slid on grease', ['------', '@c--g-', '------', '------', '-----E'], ['------', '--%%--', '------', '------', '------']],
     ['a couch slid on grease', ['------', '@F--g-', '-F----', '------', '-----E'], ['------', '--%%--', '--%%--', '------', '------']],
   ]) assert.ok(!pane(grid, water), `${why} breaks the pane`);
+});
+
+test('a thing that a wall holds passes nothing on, whether it is struck or shoved', () => {
+  const grid = ['@---', 'O---', '----', 'UU--', '#o--', '----', '-g-E'];
+  const struck = push(S(grid), 'd');
+  assert.deepEqual(toGrid(struck).slice(2, 7), ['O---', 'UU--', '#o--', '----', '-g-E']);
+  assert.equal(refuse(struck, 'd'), 'canRoom');
+  const pane = push(S(['@---', 'O---', '----', 'UU--', '#g--', '----', '---E']), 'd');
+  assert.deepEqual(toGrid(pane).slice(2, 5), ['O---', 'UU--', '#g--']);
+  assert.equal(refuse(pane, 'd'), 'canRoom');
+});
+
+test('two things that strike one thing in the same beat both stop against it', () => {
+  const grid = ['@---', 'FF--', '----', '----', 'OO--', '----', '----', 'UU--', '----', '----', '---E'];
+  const water = ['----', '----', '%%--', '%%--', '----', '----', '----', '----', '----', '----', '----'];
+  const s = push(S(grid, water), 'd');
+  assert.deepEqual(toGrid(s).slice(4, 11), ['----', '----', 'OO--', '----', '----', '----', 'UU-E']);
 });

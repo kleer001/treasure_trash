@@ -718,34 +718,40 @@ function rollPiece(next, own, dx, dy, cap, out, wait = 0) {
 const mkHits = () => ({ moved: [], bodies: [], gone: [], rolled: [], kicks: [], went: new Set() });
 
 /**
- * A blow along (dx, dy) on the thing at `at`, written to `step` and `out`. Returns how far that thing
- * rolled. `wait` is how many cells the things before it in the cascade rolled, in turn, before the
- * blow reached it; an entry that waits says so. Every blow goes strictly forward, so a cascade
- * cannot fail to end.
+ * A blow along (dx, dy) on the thing at `at`, written to `step` and `out`. `wait` is how many cells
+ * the things before it in the cascade rolled, in turn, before the blow reached it; an entry that
+ * waits says so. Each thing that strikes next is added to `strikers` as `{ own, wait }`.
  */
-function hitThing(next, at, dx, dy, step, out, wait = 0) {
-  if (!inGrid(next, ...at)) return 0;
+function hitThing(next, at, dx, dy, step, out, wait, strikers) {
+  if (!inGrid(next, ...at)) return;
   if (!rollsHere(next, ...at, dx) || out.went.has(`${at[0]},${at[1]}`)) {
     strikeBack(next, at, dx, dy, step);
-    return 0;
+    return;
   }
-  if (isCart(cell(next, ...at))) { hitCart(next, at, dx, dy, out, wait); return 0; }
-  const own = bodyCells(next, at);
-  const { j, halted } = rollPiece(next, own, dx, dy, Infinity, out, wait);
-  const now = shifted(own, j, dx, dy);
-  if (j) now.forEach(([x, y]) => out.went.add(`${x},${y}`));
-  if (!halted) hitAhead(next, now, dx, dy, step, out, wait + j);
-  return j;
+  if (isCart(cell(next, ...at))) { hitCart(next, at, dx, dy, out, wait); return; }
+  const group = rollingGroup(next, at, dx, dy);
+  const { went, fronts, held } = rollGroup(next, group, dx, dy, out, wait);
+  breakPanes(next, held, dx, dy, step);
+  group.forEach((own, i) => went.get(i) && shifted(own, went.get(i), dx, dy).forEach(([x, y]) => out.went.add(`${x},${y}`)));
+  for (const f of fronts) if (f.j) strikers.push({ own: f.cells, wait: wait + f.j });
 }
 
-/** The thing on `own` has stopped, travelling along (dx, dy), and strikes each thing ahead of it once. */
+/**
+ * The thing on `own` has stopped, travelling along (dx, dy), and strikes each thing ahead of it once.
+ * Every blow goes strictly forward, so a cascade cannot fail to end.
+ */
 function hitAhead(next, own, dx, dy, step, out, wait = 0) {
-  const seen = cellKeys(own);
-  for (const [x, y] of own) {
-    const q = [x + dx, y + dy];
-    if (seen.has(`${q[0]},${q[1]}`)) continue;
-    if (inGrid(next, ...q)) bodyCells(next, q).forEach(([bx, by]) => seen.add(`${bx},${by}`));
-    hitThing(next, q, dx, dy, step, out, wait);
+  const strikers = [{ own, wait }];
+  while (strikers.length) {
+    const first = strikers.reduce((b, k, i) => (k.wait < strikers[b].wait ? i : b), 0);
+    const [{ own: from, wait: late }] = strikers.splice(first, 1);
+    const seen = cellKeys(from);
+    for (const [x, y] of from) {
+      const q = [x + dx, y + dy];
+      if (seen.has(`${q[0]},${q[1]}`)) continue;
+      if (inGrid(next, ...q)) bodyCells(next, q).forEach(([bx, by]) => seen.add(`${bx},${by}`));
+      hitThing(next, q, dx, dy, step, out, late, strikers);
+    }
   }
 }
 
@@ -807,6 +813,41 @@ function handOn({ s, dx, dy, tx, ty, opts }, first, next, mid, from, after = () 
     r = { ...r, frames, steps };
   }
   return kickOn(r, passed.kicks, dx, dy, opts.trace);
+}
+
+/** Which pieces of `group` touch which ahead along (dx, dy): `aheadOf(i)` are those piece `i` touches,
+ *  `fronts` those that touch none, and `at` the piece on each cell. */
+function linesUp(group, dx, dy) {
+  const at = new Map(group.flatMap((own, i) => own.map(([x, y]) => [`${x},${y}`, i])));
+  const aheadOf = i => [...new Set(group[i].map(([x, y]) => at.get(`${x + dx},${y + dy}`))
+    .filter(k => k !== undefined && k !== i))];
+  return { at, aheadOf, fronts: group.map((_, i) => i).filter(i => !aheadOf(i).length) };
+}
+
+/**
+ * Rolls `group` on `next` along (dx, dy); `lines` is its `linesUp`. Returns how far each piece rolled,
+ * by index; each front that rolls, as its cells now, how far it rolled and whether it halted; the cells
+ * of the carts at the front; and `held`, the cells outside the group that block it.
+ */
+function rollGroup(next, group, dx, dy, out, wait = 0, lines = linesUp(group, dx, dy)) {
+  const { at, aheadOf } = lines;
+  const reach = own => { const [x, y] = leadOf(own, dx, dy); return x * dx + y * dy; };
+  const order = group.map((_, i) => i).sort((a, b) => reach(group[b]) - reach(group[a]));
+  const went = new Map(), fronts = [], carts = [];
+  const rolls = group.filter(own => !isCart(cell(next, ...own[0])));
+  const held = rolls.flatMap(own => blockedCells(next, own, dx, dy, dx, dy, false)).filter(([x, y]) => !at.has(`${x},${y}`));
+  if (held.length || rolls.some(own => stuckInTar(next, ...own[0]))) {
+    group.forEach((_, i) => went.set(i, 0));
+    return { went, fronts, carts, held };
+  }
+  for (const i of order) {
+    const own = group[i], ahead = aheadOf(i);
+    if (!ahead.length && isCart(cell(next, ...own[0]))) { carts.push(own[0]); went.set(i, 0); continue; }
+    const r = rollPiece(next, own, dx, dy, ahead.length ? Math.min(...ahead.map(k => went.get(k))) : Infinity, out, wait);
+    went.set(i, r.j);
+    if (!ahead.length) fronts.push({ cells: shifted(own, r.j, dx, dy), j: r.j, halted: r.halted });
+  }
+  return { went, fronts, carts, held };
 }
 
 /** The cell of `own` furthest along (dx, dy). */
@@ -962,8 +1003,11 @@ function slideBody(next, at, dx, dy, step) {
   if (swallowed) step.gone.push(goneAs(step.moved.at(-1), takes[0]));
 }
 
-/** With `pushed`, the thing at `at` is a magnet that a like pole drives, not one that is drawn. */
-const drawIn = (next, at, dx, dy, max, pushed = false) => {
+/**
+ * With `pushed`, the thing at `at` is a magnet that a like pole drives, not one that is drawn.
+ * `smash` is the step that a pane broken on the way is written to, or null.
+ */
+const drawIn = (next, at, dx, dy, max, pushed = false, smash = null) => {
   const own = pulledCells(next, at), c = cell(next, ...at);
   const deck = ridesBoard(c) ? c.cart : null;
   const os = pushed ? [c.o] : undefined;
@@ -972,7 +1016,11 @@ const drawIn = (next, at, dx, dy, max, pushed = false) => {
   while (k < max || (pushed && !aboard && isGrease(cell(next, ...to(k))))) {
     const [tx, ty] = [dx * (k + 1), dy * (k + 1)];
     aboard = deck !== null && onDeck(next, to(k + 1), deck);
-    if (!aboard && blockedCells(next, own, tx, ty, dx, dy, true).length) break;
+    if (!aboard) {
+      const blame = blockedCells(next, own, tx, ty, dx, dy, true);
+      if (blame.length && !(smash && panesAlone(next, blame))) break;
+      for (const p of blame) shatter(next, p, p, dx, dy, smash);
+    }
     k++;
     if (!aboard && stopBody(next, own, k, dx, dy, os)) break;
     if (pushed && isPushedAt(next, to(k), c.o, [dx, dy])) break;
@@ -1009,22 +1057,18 @@ const anchored = (s, at, holder) => ridesBoard(cell(s, ...at))
   : bodyCells(s, at).some(([x, y]) => holds(cell(s, x, y)))
   || holdersOf(s, ...at).some(([x, y]) => x !== holder[0] || y !== holder[1]);
 
-/** Breaks each pane that stops the thing at `at` from going one cell along (dx, dy). Returns whether one broke. */
-function breakAhead(next, at, dx, dy, step) {
-  const panes = blockedCells(next, pulledCells(next, at), dx, dy, dx, dy, true).filter(p => isPaneAt(next, p));
-  for (const p of panes) breakPane(next, p, dx, dy, step);
-  return panes.length > 0;
-}
+/** The cells that stop the thing at `at` from going one cell along (dx, dy). */
+const aheadOf = (s, at, dx, dy) => blockedCells(s, pulledCells(s, at), dx, dy, dx, dy, true);
 
 /**
- * Slides the thing at `at` up to `max` cells along (dx, dy), and returns how many it went. With
- * `breaks`, one that cannot start because of a pane breaks the pane: the slide and the break are
- * never in one step.
+ * Slides the thing at `at` up to `max` cells along (dx, dy), and returns how many it went. `panes`
+ * is 'push' to break panes as a push does when the thing cannot start, 'smash' to break them where
+ * they stand on the way, or falsy.
  */
-function haul(next, at, dx, dy, max, step, breaks, pushed) {
-  const went = drawIn(next, at, dx, dy, max, pushed);
+function haul(next, at, dx, dy, max, step, panes, pushed) {
+  const went = drawIn(next, at, dx, dy, max, pushed, panes === 'smash' ? step : null);
   if (went) slideBody(next, at, dx * went, dy * went, step);
-  else if (breaks && max) breakAhead(next, at, dx, dy, step);
+  else if (panes === 'push' && max) breakPanes(next, aheadOf(next, at, dx, dy), dx, dy, step);
   return went;
 }
 
@@ -1042,7 +1086,7 @@ function openGap(next, m, at, gap, step, mayWalk) {
   const back = [-f[0], -f[1]], pair = [cameFrom([step], m), at];
   const backsOff = () => {
     const went = mayWalk && !holdersOf(next, ...m).length && free(m, back)
-      && haul(next, m, ...back, max, step, true, true) > 0;
+      && haul(next, m, ...back, max, step, 'push', true) > 0;
     if (went) step.pushes.push(pair);
     return went;
   };
@@ -1053,7 +1097,7 @@ function openGap(next, m, at, gap, step, mayWalk) {
   if (goes) {
     slideBody(next, at, f[0] * goes, f[1] * goes, step);
     step.pushes.push(pair);
-  } else if (!mayWalk || !breakAhead(next, at, ...f, step)) backsOff();
+  } else if (!mayWalk || !breakPanes(next, aheadOf(next, at, ...f), ...f, step)) backsOff();
 }
 
 /**
@@ -1065,12 +1109,14 @@ function openGap(next, m, at, gap, step, mayWalk) {
  */
 function closeGap(next, m, at, max, step, mayWalk) {
   const f = DIRS[magnetFace(cell(next, ...m).o)];
-  if (standsInTar(next, m) || arrivesAt(step, at)) return [m, 0];
+  if (!max || standsInTar(next, m) || arrivesAt(step, at)) return [m, 0];
   if (!anchored(next, at, m) && !standsInTar(next, at)) {
-    return [m, haul(next, at, -f[0], -f[1], max, step, mayWalk)];
+    const back = [-f[0], -f[1]], glassOnly = panesAlone(next, aheadOf(next, at, ...back));
+    const went = haul(next, at, ...back, max, step, mayWalk && 'push');
+    if (went || glassOnly) return [m, went];
   }
   if (!mayWalk || holdersOf(next, ...m).length) return [m, 0];
-  const went = haul(next, m, f[0], f[1], max, step, true);
+  const went = haul(next, m, ...f, max, step, 'smash');
   return [[m[0] + f[0] * went, m[1] + f[1] * went], went];
 }
 
@@ -1713,15 +1759,24 @@ function breakPane(next, at, dx, dy, step) {
   shatter(next, at, travelsInto(next, ...ahead, dx, dy) ? ahead : at, dx, dy, step);
 }
 
+/** Whether `cells` hold panes and nothing else. */
+const panesAlone = (s, cells) => cells.length > 0 && cells.every(p => isPaneAt(s, p));
+
+/** Breaks the panes on `cells`, shoved along (dx, dy), when they are panes alone. Returns whether they broke. */
+function breakPanes(next, cells, dx, dy, step) {
+  if (!panesAlone(next, cells)) return false;
+  for (const p of cells) breakPane(next, p, dx, dy, step);
+  return true;
+}
+
 /**
  * The answer to a push that cannot go on because of the cells `blame`. `flush` is those of them that
  * the pushed things touch.
  */
 function stoppedBy(s, blame, dx, dy, done, flush = blame) {
-  const panes = flush.filter(p => isPaneAt(s, p));
-  if (!panes.length) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
+  if (!panesAlone(s, flush)) return { ok: false, reason: reasonFor(s, blame, 'canRoom'), blame };
   const next = cloneState(s), step = mkStep();
-  for (const at of panes) breakPane(next, at, dx, dy, step);
+  breakPanes(next, flush, dx, dy, step);
   return done(next, PUSH, step);
 }
 
@@ -1780,26 +1835,16 @@ function pushTrain(ctx) {
   if (group.some(own => own.some(p => inAHold(s, ...p)))) return null;
   const stuck = group.find(own => stuckInTar(s, ...own[0]));
   if (stuck) return { ok: false, reason: 'tar', blame: stuck };
-  const at = new Map(group.flatMap((own, i) => own.map(([x, y]) => [`${x},${y}`, i])));
-  const aheadOf = i => [...new Set(group[i].map(([x, y]) => at.get(`${x + dx},${y + dy}`))
-    .filter(k => k !== undefined && k !== i))];
-  const fronts = group.map((_, i) => i).filter(i => !aheadOf(i).length);
+  const lines = linesUp(group, dx, dy), { fronts } = lines;
   const front = group[fronts[0]];
-  const reach = own => { const [x, y] = leadOf(own, dx, dy); return x * dx + y * dy; };
   const tail = () => group.filter((_, i) => i !== fronts[0]).flat()
     .sort((a, b) => (b[0] - a[0]) * dx + (b[1] - a[1]) * dy);
   if (fronts.length === 1 && isCart(cell(s, ...front[0])))
     return shoveCart(s, cell(s, ...front[0]).cart, leadOf(front, -dx, -dy), dx, dy, { trace: opts.trace, tail: tail() });
 
-  const order = group.map((_, i) => i).sort((a, b) => reach(group[b]) - reach(group[a]));
-  const next = cloneState(s), rolled = mkHits(), went = new Map(), from = [], carts = [];
-  for (const i of order) {
-    const own = group[i], ahead = aheadOf(i);
-    if (!ahead.length && isCart(cell(s, ...own[0]))) { carts.push(own[0]); went.set(i, 0); continue; }
-    const r = rollPiece(next, own, dx, dy, ahead.length ? Math.min(...ahead.map(k => went.get(k))) : Infinity, rolled);
-    went.set(i, r.j);
-    if (!ahead.length && !r.halted) from.push(...shifted(own, r.j, dx, dy));
-  }
+  const next = cloneState(s), rolled = mkHits();
+  const { went, fronts: ends, carts, held } = rollGroup(next, group, dx, dy, rolled, 0, lines);
+  const from = ends.filter(f => !f.halted).flatMap(f => f.cells);
   if (![...went.values()].some(Boolean) && !carts.length) {
     const ahead = [...new Set(front.map(([x, y]) => cartAt(s, [x + dx, y + dy])))];
     const line = group.every(own => own.length === 1 && !isCart(cell(s, ...own[0])));
@@ -1809,8 +1854,7 @@ function pushTrain(ctx) {
                           { trace: opts.trace, tail: [...front, ...tail()].sort((a, b) => (b[0] - a[0]) * dx + (b[1] - a[1]) * dy) });
       if (r.ok) return r;
     }
-    const blame = fronts.flatMap(i => blockedCells(s, group[i], dx, dy, dx, dy, false).filter(([x, y]) => !at.has(`${x},${y}`)));
-    return stoppedBy(s, blame, dx, dy, done);
+    return stoppedBy(s, held, dx, dy, done);
   }
   const first = opts.trace && mkStep({ moved: [...rolled.bodies, ...rolled.moved], gone: rolled.gone, impact: true });
   return handOn(ctx, first, next, opts.trace ? cloneState(next) : null, from.length > 0 && from, (strike, passed) => {
