@@ -374,3 +374,11 @@ test('a blow handed down a chain says how far the things before it rolled', () =
   const r = explain(toState({ id: 't', grid: ['#------------#', '#-@h-o--o----#', '#-----------E#'] }), 'r', { trace: true });
   assert.deepEqual(r.steps[1].moved.map(m => [m.cells[0][0], m.dx, m.wait ?? 0]), [[5, 2, 0], [8, 4, 2]]);
 });
+
+test('what a skateboard sheds as it stops moves in the beat of its blow', () => {
+  const r = explain(S(['##############', '#--YY---$---@#', '#E############'], ['--------------', '----------PP--', '--------------']), 'l', { trace: true });
+  assert.ok(r.ok, `refused: ${r.reason}`);
+  assert.equal(toGrid(r.next)[1], '#YY---$----@-#');
+  const last = r.steps.at(-1);
+  assert.deepEqual(last.moved.map(m => m.o), [cell(r.next, 6, 1).o, cell(r.next, 1, 1).o]);
+});

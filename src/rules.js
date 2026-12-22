@@ -1441,7 +1441,7 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     now.o = loads[i][j]; now.cart = cid;
   }));
 
-  let n = 0, lastRoll = -1, stoppedAt = null, shed = false;
+  let n = 0, lastRoll = -1, stoppedAt = null, shed = false, stop = null;
   // `held[i]` is the front slot of file i whose load a field holds, with every slot behind it.
   const held = files.map(() => undefined);
   const catchLoads = under => files.forEach((f, i) => {
@@ -1539,18 +1539,16 @@ function shoveCart(s, cid, entry, dx, dy, { trace = false, tail = [], struck = f
     }
     for (const [c, o] of stood) if (c.o !== o) c.grip = undefined;
     if (rolling) follow(step);
-    if (trace && (rolling || step.moved.length)) {
-      frames.push(cloneState(next)); steps.push(step);
-      if (rolling) lastRoll = steps.length - 1;
-    }
-    if (!rolling) { stoppedAt = stuck ? null : ahead; break; }
+    if (!rolling) { stoppedAt = stuck ? null : ahead; stop = step; break; }
+    if (trace) { frames.push(cloneState(next)); steps.push(step); lastRoll = steps.length - 1; }
     catchLoads(cellKeys(cartCells(next, cid)));
     const slick = files.flat().every(p => isGrease(cell(next, ...at(p, n))));
     if (oneCell && !slick) break;
   }
   if (trace && lastRoll >= 0) steps[lastRoll].impact = true;
 
-  const blow = mkStep(), passed = mkHits();
+  // What the cart sheds as it stops goes in the beat of its blow.
+  const blow = stop ?? mkStep(), passed = mkHits();
   if (n > 0 && stoppedAt) hitAhead(next, cartCells(next, cid), dx, dy, blow, passed);
   else for (const at of stoppedAt ?? []) strikeBack(next, at, dx, dy, blow);
   if (n === 0 && !shed && !blow.spawned.length)
