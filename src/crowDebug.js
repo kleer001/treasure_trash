@@ -28,7 +28,7 @@ export function createCrowDebug(el, { events, tuning, snap, send }) {
   const noteBar = document.createElement('div');
   noteBar.className = 'cdbgnote';
   noteBar.innerHTML = `<button type="button">Make note now</button>
-    <input type="text" placeholder="words for the last note, then Enter" disabled><span></span>`;
+    <input type="text" placeholder="words for the last note: they save as you type" disabled><span></span>`;
   el.after(noteBar);
   const [noteBtn, noteText, noteSay] = noteBar.children;
   const row = k => el.querySelector(`[data-r="${k}"]`);
@@ -232,25 +232,29 @@ export function createCrowDebug(el, { events, tuning, snap, send }) {
     }
   }
 
-  let lastC = null, lastW = null, lastNote = null, notes = 0;
+  let lastC = null, lastW = null, lastNote = null, notes = 0, wordsDue = null;
   const tell = (html, bad) => { noteSay.innerHTML = html; noteSay.className = bad ? 'bad' : ''; };
   const failed = (n, e) => tell(`note ${n} was NOT saved: ${esc(e.message)}. Restart ./run.sh, which takes notes.`, true);
+  // The server appends; the last `words` record of a note id is its words.
+  const saveWords = () => {
+    clearTimeout(wordsDue); wordsDue = null;
+    const { id, n } = lastNote;
+    send({ type: 'words', id, words: noteText.value.trim() })
+      .then(() => tell(`note ${n}: words saved ${new Date().toLocaleTimeString()}`), e => failed(n, e));
+  };
   noteBtn.onclick = () => {
+    if (wordsDue) saveWords();
     const n = ++notes, id = `${Date.now()}-${n}`;
     lastNote = { id, n, t: lastC.now };
     noteText.disabled = false; noteText.value = ''; noteText.focus();
     tell(`note ${n} at ${sec(lastC.now)} s: saving…`);
     send({ type: 'note', id, wall: new Date().toISOString(), t: lastC.now, game: snap(), crow: lastC, watch: lastW,
       log: recs.filter(r => r.t >= lastC.now - KEEP_MS) })
-      .then(() => tell(`note ${n} at ${sec(lastC.now)} s saved · type words, then Enter`), e => failed(n, e));
+      .then(() => tell(`note ${n} at ${sec(lastC.now)} s saved · type words; they save as you type`), e => failed(n, e));
   };
-  noteText.onkeydown = e => {
-    if (e.key === 'Escape') { noteText.blur(); return; }
-    if (e.key !== 'Enter' || !noteText.value.trim()) return;
-    const { id, n } = lastNote, words = noteText.value.trim();
-    noteText.value = ''; noteText.disabled = true; noteText.blur();
-    send({ type: 'words', id, words }).then(() => tell(`note ${n}: words saved`), e => failed(n, e));
-  };
+  noteText.oninput = () => { clearTimeout(wordsDue); wordsDue = setTimeout(saveWords, 600); };
+  noteText.onblur = () => { if (wordsDue) saveWords(); };
+  noteText.onkeydown = e => { if (e.key === 'Escape' || e.key === 'Enter') noteText.blur(); };
 
   const shown = {};
   const put = (k, html) => { if (shown[k] !== html) row(k).innerHTML = shown[k] = html; };
