@@ -65,11 +65,11 @@ const cabinetEnds = (s, pid) => {
   return { own, body, draw: [body[0] + f[0], body[1] + f[1]], f };
 };
 
-/** An id no piece on this board is using. A count is not safe: a piece minted with an id that
- *  another piece holds is welded to it. */
-const freePid = s => {
+/** An id that no piece on this board uses in field `key`, `'pid'` or `'cart'`. A count is not safe:
+ *  a piece minted with an id that another piece holds is welded to it. */
+export const freeId = (s, key) => {
   let top = -1;
-  for (const row of s.cells) for (const c of row) if (c.pid !== undefined && c.pid > top) top = c.pid;
+  for (const row of s.cells) for (const c of row) if (c[key] !== undefined && c[key] > top) top = c[key];
   return top + 1;
 };
 
@@ -175,7 +175,7 @@ export const DIR_ORDER = ['u', 'd', 'l', 'r'];   // canonical order: solver tie-
 export const MOVE = 'move', PUSH = 'push', TEAR = 'tear';
 
 export const cloneState = s => ({
-  cols: s.cols, rows: s.rows, rac: { ...s.rac },
+  cols: s.cols, rows: s.rows, rac: s.rac && { ...s.rac },
   cells: s.cells.map(row => row.map(c => ({ ...c }))),
 });
 
@@ -408,8 +408,11 @@ export const isOccupiable = (s, x, y) =>
   inGrid(s, x, y) && !cell(s, x, y).wall && !cell(s, x, y).exit
   && cell(s, x, y).o === NONE && !isCart(cell(s, x, y));
 
+/** Whether the raccoon stands on (x, y). A board being built may have no raccoon yet. */
+export const racAt = (s, x, y) => s.rac?.x === x && s.rac?.y === y;
+
 /** `isOccupiable` cannot see the raccoon, who is not an occupant. */
-const isVacant = (s, [x, y]) => isOccupiable(s, x, y) && (s.rac.x !== x || s.rac.y !== y);
+export const isVacant = (s, [x, y]) => isOccupiable(s, x, y) && !racAt(s, x, y);
 
 const travelsInto = (s, x, y, dx, dy) =>
   isOccupiable(s, x, y) && mayEnter(s, x, y, dx, dy);
@@ -485,7 +488,7 @@ const reasonFor = (s, blockers, fallback) => {
 };
 
 /** The one place a thing is put down. Returns what the cell took it with, or null. */
-const drop = (s, at, o, site = 'set down') => {
+export const drop = (s, at, o, site = 'set down') => {
   const c = cell(s, ...at);
   const taken = takenBy(c, o, site);
   if (o === TRASH) layTrash(c);
@@ -547,7 +550,7 @@ export const leaves = ({ cells, lane = LOOSE_LANE, o = null, ref = null, ...rest
   handle: handleAt(anchorOf(cells), lane), cells, o, ref, ...rest,
 });
 
-const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], pushes: [], impact: false, ...over });
+export const mkStep = (over = {}) => ({ moved: [], spawned: [], gone: [], pushes: [], impact: false, ...over });
 const tells = step => step.moved.length + step.spawned.length + step.gone.length > 0;
 
 const fillsWater = o => (o === TRASH ? { effect: 'fills' } : null);
@@ -617,7 +620,7 @@ const tookIt = (step, c, m) => {
 };
 
 /** Puts down `o`, which came out of the thing at `from`, and says so in `step`. */
-function dropOutOf(s, from, at, o, site, step) {
+export function dropOutOf(s, from, at, o, site, step) {
   const taken = drop(s, at, o, site);
   if (!step) return;
   step.spawned.push(arrives({ o, cells: [at], from }));
@@ -899,7 +902,7 @@ const isHalfOfABody = (s, x, y) => {
 const blockedCells = (s, own, tx, ty, dx, dy, raccoon) => {
   const set = new Set(own.map(([x, y]) => `${x},${y}`));
   return own.map(([x, y]) => [x + tx, y + ty]).filter(([x, y]) => !set.has(`${x},${y}`)
-    && ((raccoon && s.rac.x === x && s.rac.y === y) || !travelsInto(s, x, y, dx, dy)));
+    && ((raccoon && racAt(s, x, y)) || !travelsInto(s, x, y, dx, dy)));
 };
 
 /**
@@ -917,14 +920,14 @@ const nameMove = (step, was, cells, dx, dy) => {
 };
 
 /** A hold is written on the cell, so it goes with the thing that leaves. */
-const vacate = c => { c.o = NONE; c.grip = undefined; };
+export const vacate = c => { c.o = NONE; c.grip = undefined; };
 
 /**
  * Empties the cells `own` and returns what each held, for `put`. `= undefined`, not `delete`:
  * deleting a property drops the cell into dictionary mode and every clone and key of every state
  * descended from this one pays for it.
  */
-function lift(next, own) {
+export function lift(next, own) {
   const was = own.map(([x, y]) => {
     const c = cell(next, x, y);
     return { o: c.o, pid: c.pid, cart: c.cart, grip: c.grip };
@@ -944,7 +947,7 @@ const writeCell = (c, w) => {
  * Writes what `lift` took from the cells `own` onto the cells (dx, dy) on from them. A cell whose
  * `swallowed` entry is truthy writes nothing: its thing was taken where it landed.
  */
-function put(next, own, was, dx, dy, swallowed = null) {
+export function put(next, own, was, dx, dy, swallowed = null) {
   own.forEach(([x, y], i) => {
     if (!swallowed?.[i]) writeCell(cell(next, x + dx, y + dy), was[i]);
   });
@@ -968,14 +971,22 @@ function moveBody(next, own, dx, dy) {
 function rollBy(next, own, dx, dy, site) {
   const was = lift(next, own);
   const landed = own.map(([x, y]) => [x + dx, y + dy]);
-  const takes = landed.map(([x, y], i) => takenBy(cell(next, x, y), was[i].o, site));
-  const swallowed = takes.every(Boolean);
+  const { takes, swallowed } = bodyLands(next, landed, was.map(w => w.o), site);
   if (!swallowed) put(next, own, was, dx, dy);
   return { was, landed, takes, swallowed };
 }
 
+/**
+ * What the cells `landed` answer to a body landing on them, `os[i]` on `landed[i]`, at landing site
+ * `site`: what each took it with or null, and whether they take all of it.
+ */
+export function bodyLands(s, landed, os, site) {
+  const takes = landed.map(([x, y], i) => takenBy(cell(s, x, y), os[i], site));
+  return { takes, swallowed: takes.every(Boolean) };
+}
+
 /** Ends every hold that `own` is part of: its own, and each that a holder outside it has on it. */
-const letGo = (next, own) => {
+export const letGo = (next, own) => {
   for (const [x, y] of [...own, ...holdersOf(next, ...own[0])])
     if (holds(cell(next, x, y))) cell(next, x, y).grip = undefined;
 };
@@ -1184,11 +1195,10 @@ function magnetResolve(next, mx, my, step, mayWalk = true) {
 /**
  * `toState` calls `settleAtRest` once for every board it builds, so no caller has to remember it.
  * The steps are thrown away: nothing has happened yet, and the stage is built from the board this
- * leaves rather than played into.
+ * leaves rather than played into. Answers null for a board whose magnets never settle.
  */
 export function settleAtRest(s) {
-  if (settleMagnets(s, false).bounces) throw new Error('the magnets would never settle');
-  return s;
+  return settleMagnets(s, false).bounces ? null : s;
 }
 
 /**
@@ -1217,7 +1227,7 @@ export function magnetActs(s) {
  * When a board comes round again, `bounces` lists the cells that the things that moved since then
  * stand on.
  */
-function settleMagnets(next, trace) {
+export function settleMagnets(next, trace) {
   const passes = [], seen = new Map();
   for (;;) {
     // Found before any is asked, so a magnet that walks on down the raster is not asked twice.
@@ -1331,8 +1341,7 @@ function openInPlace(next, at, step, clears) {
       if (taken) step.gone.push(leaves({ o: shoved, cells: [draw], ...taken }));
     }
   }
-  // `freePid` gives the new id. A count would weld the new piece to an old one.
-  const open = CAB_OPENS[o], pid = freePid(next);
+  const open = CAB_OPENS[o], pid = freeId(next, 'pid');
   for (const p of [at, draw]) { const c = cell(next, ...p); c.o = open; c.pid = pid; }
   step.gone.push(leaves({ o, cells: [at] }));
   step.spawned.push(arrives({ lane: BODY_LANE, ref: pid, o: open,
@@ -1737,16 +1746,41 @@ function tearOnGlass(s, dir, r, opts) {
   return r;
 }
 
+/** The one place broken glass is laid. */
+export function layGlass(c) {
+  if (isGrate(c)) return;
+  if (isTar(c) || isGrease(c)) c.glassIn = c.ter;
+  c.ter = GLASS;
+}
+
+/** Takes broken glass off cell `c`, and leaves what was under it. */
+export function liftGlass(c) {
+  c.ter = c.glassIn;
+  c.glassIn = undefined;
+}
+
+/** The one place grease or tar, `ter`, is laid. On glass it goes under the glass. */
+export function layLiquid(c, ter) {
+  c.water = false; c.bridge = false; c.grate = false;
+  if (isGlass(c)) c.glassIn = ter;
+  else c.ter = ter;
+}
+
+/** Whether cell `c` has grease or tar, `ter`, on it or under its glass. */
+export const hasLiquid = (c, ter) => c.ter === ter || c.glassIn === ter;
+
+/** Takes grease or tar, `ter`, off cell `c`. */
+export function takeLiquid(c, ter) {
+  if (c.glassIn === ter) c.glassIn = undefined;
+  else c.ter = undefined;
+}
+
 const isPaneAt = (s, p) => inGrid(s, ...p) && cell(s, ...p).o === PANE;
 
 /** Turns the pane at `at`, shoved along (dx, dy), into glass on the cell `lands`. */
 function shatter(next, at, lands, dx, dy, step) {
   cell(next, ...at).o = NONE;
-  const c = cell(next, ...lands);
-  if (!isGrate(c)) {
-    if (isTar(c) || isGrease(c)) c.glassIn = c.ter;
-    c.ter = GLASS;
-  }
+  layGlass(cell(next, ...lands));
   step.gone.push(leaves({ o: PANE, cells: [at] }));
   step.spawned.push(arrives({ o: NONE, cells: [lands], from: at, blow: [dx, dy] }));
 }
@@ -2085,5 +2119,5 @@ export const stateKey = s => {
       if (grip !== undefined && grip !== CUT) links += String.fromCharCode(65 + grip);
     }
   }
-  return `${kinds}${SEP}${pids}${SEP}${carts}${SEP}${links}${SEP}${s.rac.x},${s.rac.y}`;
+  return `${kinds}${SEP}${pids}${SEP}${carts}${SEP}${links}${SEP}${s.rac?.x},${s.rac?.y}`;
 };

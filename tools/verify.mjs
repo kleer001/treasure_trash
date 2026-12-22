@@ -260,7 +260,7 @@ const ASKS_THE_LANE = {
   'const taken = takenBy(c, o, site);': 'the drop every landing goes through',
   "const taken = takenBy(c, m.o, 'travelled');": 'placed by `drop`',
   "if (t.slides !== o && !takenBy(cell(s, ...at), t.slides, 'emptied where it landed'))": 'lands on the cell it is already on',
-  'const takes = landed.map(([x, y], i) => takenBy(cell(next, x, y), was[i].o, site));': '`rollBy` — a whole roll, before any of it is written',
+  'const takes = landed.map(([x, y], i) => takenBy(cell(s, x, y), os[i], site));': '`bodyLands` — a whole body, before any of it is written',
   "const taken = takenBy(c, TRASH, 'torn open');": 'about a thing that does not exist yet',
   "const taken = alone && takenBy(cell(next, ...run[i]), was[i].o, 'train');": 'a thing that stops while it drives a cart',
   "const cost = takenBy(cell(next, ...to), what, 'swept');": 'not known to be a landing until answered',

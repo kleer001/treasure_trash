@@ -7,7 +7,7 @@ import {
   CABC_U, CABC_D, CABC_L, CABC_R, CABO_U, CABO_D, CABO_L, CABO_R,
   MAG_U, MAG_D, MAG_L, MAG_R, MAGN_U, MAGN_D, MAGN_L, MAGN_R,
   WATER, BRIDGE, GREASE, TAR, GLASS, COVERED, GLASS_WATER, GLASS_BRIDGE, terrainOf,
-  FURNITURE, DIRS, MOVE, PUSH, TEAR, isMultiCell, settleAtRest,
+  FURNITURE, DIRS, MOVE, PUSH, TEAR, isMultiCell, settleAtRest, racAt,
 } from './rules.js';
 
 // --- glyphs -----------------------------------------------------------------
@@ -379,14 +379,16 @@ export function toState(level) {
     labelBlobs(cells, marks, level.id, 'cart', 'skateboard', exactlyTwo('skateboard'));
   }
   // Settled here rather than at each caller, so the game, the solver and every tool start from the same board.
-  return settleAtRest({ cols, rows, cells, rac });
+  const settled = settleAtRest({ cols, rows, cells, rac });
+  if (!settled) throw new Error(`${level.id}: the magnets would never settle`);
+  return settled;
 }
 
 /** Used for traces and for the round-trip checks in `verify.mjs`. */
 export function toGrid(s) {
   const letters = pieceLetters(s);
   return s.cells.map((row, y) =>
-    row.map((c, x) => glyphFor(c, s.rac.x === x && s.rac.y === y, letters)).join(''));
+    row.map((c, x) => glyphFor(c, racAt(s, x, y), letters)).join(''));
 }
 
 /** The matching cart mask, or null if the board has no carts. Cargo is not in here — it is

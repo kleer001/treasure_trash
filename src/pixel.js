@@ -37,7 +37,7 @@ import { ACTIONS, draw, mirror } from './art/cartoon.js';
 import { VIEW, place } from './art/press.js';
 import { shrunk } from './art/stretch.js';
 import { SINK_FRAMES, evenEnd, onTwos } from './art/timing.js';
-import { cell, inGrid, BAG, TRASH, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, JUG, JUG_EMPTY, WHEELIE_EMPTY, PANE, GREASE, TAR, GLASS } from './rules.js';
+import { cell, inGrid, BAG, TRASH, CAN_FULL, CAN_EMPTY, BIN, BIN_EMPTY, JUG, JUG_EMPTY, WHEELIE_EMPTY, PANE, GREASE, TAR, GLASS, hasLiquid } from './rules.js';
 
 export const PIXEL_CELL = C;
 
@@ -64,7 +64,7 @@ export function createPixelSprites({ ctx, art: { A, D, LOOK, O, W, J } }) {
   }));
   let board = null;
   const wet = (x, y) => inGrid(board, x, y) && (cell(board, x, y).water || cell(board, x, y).bridge);
-  const lane = ter => (x, y) => inGrid(board, x, y) && (cell(board, x, y).ter === ter || cell(board, x, y).glassIn === ter);
+  const lane = ter => (x, y) => inGrid(board, x, y) && hasLiquid(cell(board, x, y), ter);
   const GROUND_HAS = { water: wet, filled: wet, tar: lane(TAR), grease: lane(GREASE) };
   /** What cell `c` lies in: 'water', 'filled', 'tar' or 'grease', or null for bare floor. */
   const groundOf = c => liquidOf(c) ?? (c.bridge ? 'filled' : liquidOf({ ter: c.glassIn }));
