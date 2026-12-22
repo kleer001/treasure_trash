@@ -17,6 +17,8 @@
 import { OCCUPANTS, NONE, SLIDES, MOTION, isMultiCell } from '../src/rules.js';
 import { toState, toGrid, LEGEND, MULTI_POOLS } from '../src/format.js';
 import { drawOccupant } from '../src/sprites.js';
+import { emptyBoard, pickUp, setDown, turn } from '../src/place.js';
+import { shelfBoard } from '../src/shelf.js';
 
 const codes = Object.entries(OCCUPANTS)
   .filter(([, v]) => typeof v === 'number' && v !== NONE)
@@ -39,6 +41,20 @@ const draws = o => {
   return hit > 0;
 };
 
+/** Every code the level editor's shelf offers: each thing on it, set down alone and turned each way it turns. */
+const onShelf = (() => {
+  const shelf = shelfBoard(), out = new Set(), mid = [1, 1];
+  for (let y = 0; y < shelf.rows; y++) for (let x = 0; x < shelf.cols; x++) {
+    const up = pickUp(shelf, [x, y]);
+    let s = up && setDown(emptyBoard(3, 3), up.thing, mid)?.board;
+    for (let k = 0; k < 4 && s; k++) {
+      out.add(s.cells[mid[1]][mid[0]].o);
+      s = turn(s, mid)?.board;
+    }
+  }
+  return out;
+})();
+
 export function sheet() {
   return codes.map(({ name, o }) => {
     const g = glyphOf(o);
@@ -54,6 +70,7 @@ export function sheet() {
       slides: t ? (t.pours ? 'pours' : t.drops !== undefined ? `drops ${t.drops}` : 'yes') : null,
       rolls: MOTION[o]?.rolls,
       struck: MOTION[o]?.struck,
+      shelf: onShelf.has(o),
     };
   });
 }
@@ -61,23 +78,24 @@ export function sheet() {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = sheet();
   const mark = v => (v === true ? '✓' : v === false ? '✗' : v === null || v === undefined ? '·' : String(v));
-  const owed = r => r.drawing === false || (!r.pooled && (r.legend !== true || !r.glyph));
+  const owed = r => r.drawing === false || !r.shelf || (!r.pooled && (r.legend !== true || !r.glyph));
 
   if (process.argv.includes('--missing')) {
     const bad = rows.filter(owed);
     console.log(bad.length ? bad.map(r => `${r.name}: ${!r.glyph ? 'no glyph ' : ''}`
       + `${r.legend === false ? 'not in the legend ' : ''}`
-      + `${r.drawing === false ? 'no drawing' : ''}`).join('\n')
-      : 'every piece has a glyph, a legend line and a drawing.');
+      + `${r.drawing === false ? 'no drawing ' : ''}`
+      + `${r.shelf ? '' : 'not on the shelf'}`).join('\n')
+      : 'every piece has a glyph, a legend line, a drawing and a place on the shelf.');
     process.exit(bad.length ? 1 : 0);
   }
 
   console.log(`${'piece'.padEnd(16)}${'code'.padEnd(6)}${'writes'.padEnd(9)}`
-    + `${'legend'.padEnd(8)}${'drawn'.padEnd(7)}${'shoved'.padEnd(12)}${'rolls'.padEnd(7)}struck`);
-  console.log('-'.repeat(75));
+    + `${'legend'.padEnd(8)}${'drawn'.padEnd(7)}${'shelf'.padEnd(7)}${'shoved'.padEnd(12)}${'rolls'.padEnd(7)}struck`);
+  console.log('-'.repeat(82));
   for (const r of rows)
     console.log(`${r.name.padEnd(16)}${String(r.o).padEnd(6)}${mark(r.glyph).padEnd(9)}`
-      + `${mark(r.legend).padEnd(8)}${mark(r.drawing).padEnd(7)}${mark(r.slides).padEnd(12)}${mark(r.rolls).padEnd(7)}${mark(r.struck)}`);
-  console.log(`\n${rows.length} pieces. The first three columns are owed by every piece and a `
+      + `${mark(r.legend).padEnd(8)}${mark(r.drawing).padEnd(7)}${mark(r.shelf).padEnd(7)}${mark(r.slides).padEnd(12)}${mark(r.rolls).padEnd(7)}${mark(r.struck)}`);
+  console.log(`\n${rows.length} pieces. The first four columns are owed by every piece and a `
     + 'specification says so; the last three are behaviours most pieces do not have.');
 }

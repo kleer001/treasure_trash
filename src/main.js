@@ -3,7 +3,8 @@
 import { parseLevelPack, toGrid } from './format.js';
 import { createProgress } from './progress.js';
 import { installFocusReclaim } from './focus.js';
-import { createDebugLog, createProbe } from './debug.js';
+import { createDebugLog, probeBoard } from './debug.js';
+import { KEY, pageKey } from './keys.js';
 import { createCrow, createCrowMemory, TUNING } from './crow.js';
 import { createCrowDebug } from './crowDebug.js';
 import { createWatch } from './crowWatch.js';
@@ -19,7 +20,6 @@ import { createPicker } from './picker.js';
 import { createCrowPanel } from './crowPanel.js';
 import { createWinWipe, WIPE } from './winWipe.js';
 import { createLiveBoard } from './liveBoard.js';
-import { stageFrom } from './stage.js';
 
 // The pixel art is one canvas pixel to an art pixel, scaled up whole. `?plain` draws the placeholder shapes.
 const PIXEL = !new URLSearchParams(location.search).has('plain');
@@ -165,8 +165,6 @@ function present(){
 }
 
 // ---- wire up ----
-const KEY={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',
-  w:'u',s:'d',a:'l',d:'r',W:'u',S:'d',A:'l',D:'r'};
 // The itch embed runs in an iframe on another origin, and its fullscreen button leaves focus on
 // the parent document — `keydown` simply stops arriving. Clicking back in normally heals it, but
 // focusing the frame is the default action of the very press this game cancels.
@@ -174,7 +172,7 @@ installFocusReclaim(window);
 
 // The listeners go on before the art and the crow have loaded; until then a key has nothing to act on.
 addEventListener('keydown',e=>{
-  if(!play || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,textarea')) return;
+  if(!play || !pageKey(e)) return;
   if(picker.isOpen()){
     if(e.key==='Escape'){ e.preventDefault(); picker.close(); }
     return;
@@ -244,20 +242,7 @@ const picker = createPicker({
 // The probe reaches the game through questions, not variables: it must not be able to build a
 // reference stage on a seed the game did not use, or read a board mid-animation and call the
 // difference a fault. It is built after boot, since `idle` reads the clips.
-if(dbg) window.__tt = createProbe({
-  stage: () => board.stage,
-  refStage: () => stageFrom(play.state, play.cur + 1, play.decor),
-  decor: () => play.decor,
-  grid: () => toGrid(play.state),
-  idle: () => !board.animating(),
-  level: () => LEVELS[play.cur].id,
-  moves: () => play.moves,
-  won: () => play.won,
-  armed: () => play.armed,
-  mute: v => sound.mute(v),
-  hold: board.hold,
-  run: board.run,
-  step: (n = 1) => board.step(n),
-});
+if(dbg) window.__tt = probeBoard(board, play, {
+  seed: () => play.cur + 1, level: () => LEVELS[play.cur].id, mute: v => sound.mute(v) });
 load(0);
 crowPanel.start({ crow, watch, debug: crowDbg, state: () => play.state });

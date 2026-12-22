@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Treasure Trash — level editor</title>
+<style>
+  :root{ --ink:#1a1a1a; --muted:#5a5a5a; --line:#dcdcdc; --panel:#f5f5f2; --yel:#ffcf00 }
+  *{ box-sizing:border-box }
+  html,body{ height:100%; margin:0 }
+  body{ display:grid; grid-template-columns:min(40vw,36rem) minmax(0,1fr); gap:1rem; padding:1rem; background:#fff; color:var(--ink);
+    font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,Helvetica,sans-serif }
+  .side{ display:flex; flex-direction:column; gap:.8rem; min-height:0 }
+  .wrap{ min-width:0; min-height:0; overflow:hidden; display:flex; align-items:flex-start; justify-content:center }
+  #shelfwrap{ flex:1 }
+  canvas{ display:block; image-rendering:pixelated; touch-action:none; cursor:grab }
+  canvas.painting{ cursor:crosshair }
+  .row{ display:flex; flex-wrap:wrap; gap:.4rem }
+  button{ font:inherit; border:2px solid var(--ink); background:#fff; border-radius:4px; padding:.25rem .6rem; cursor:pointer }
+  button:hover{ background:var(--panel) }
+  button.on{ background:var(--yel) }
+  #roomwrap{ height:calc(100vh - 2rem); align-items:center }
+  .room{ display:grid; grid-template:auto auto auto / auto auto auto; gap:.3rem }
+  .room > canvas{ grid-area:2 / 2 }
+  .edge{ display:flex; gap:.3rem; justify-content:center; align-items:center }
+  .edge.v{ flex-direction:column }
+  .edge button{ padding:0 .5rem; min-width:2rem }
+</style>
+</head>
+<body>
+<div class="side">
+  <div class="row">
+    <button id="paint-wall">wall</button>
+    <button id="paint-water">water</button>
+    <button id="paint-grease">grease</button>
+    <button id="paint-tar">tar</button>
+    <button id="paint-grate">grate</button>
+  </div>
+  <div class="row">
+    <button id="undo">undo (U)</button>
+    <button id="reset">reset (R)</button>
+  </div>
+  <div class="wrap" id="shelfwrap"><canvas id="shelf"></canvas></div>
+</div>
+<div class="wrap" id="roomwrap"><div class="room">
+  <div class="edge" style="grid-area:1 / 2"><button data-side="top" data-by="1">+</button><button data-side="top" data-by="-1">−</button></div>
+  <div class="edge v" style="grid-area:2 / 1"><button data-side="left" data-by="1">+</button><button data-side="left" data-by="-1">−</button></div>
+  <canvas id="board"></canvas>
+  <div class="edge v" style="grid-area:2 / 3"><button data-side="right" data-by="1">+</button><button data-side="right" data-by="-1">−</button></div>
+  <div class="edge" style="grid-area:3 / 2"><button data-side="bottom" data-by="1">+</button><button data-side="bottom" data-by="-1">−</button></div>
+</div></div>
+<script type="module" src="src/editor.js"></script>
+</body>
+</html>

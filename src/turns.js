@@ -1,18 +1,21 @@
 // One board and its history, with no screen: what a press does to it, which way things face, a
-// direction aimed but not committed, and the way back.
+// direction aimed but not committed, edits made by hand, and the way back.
 import { explain, isWon, cloneState, MOVE } from './rules.js';
 import { decorAfter } from './stage.js';
 
 /** Every call answers with what happened, as `{ kind, ... }`. */
 export function createTurns() {
   let state = null, history = [], decor = null, won = false, armed = null;
+  // An edit's entry has no `dir`. The board that the last edit left is the level, and the moves
+  // after it are a play of it.
+  const played = () => history.slice(history.findLastIndex(h => !h.dir) + 1);
 
   return {
     get state() { return state; },
     get decor() { return decor; },
-    get moves() { return history.length; },
-    /** The moves that made the board, as `lurd` letters. With the board they start from, they make a replay. */
-    get path() { return history.map(h => h.dir).join(''); },
+    get moves() { return played().length; },
+    /** The moves that made the board, as `lurd` letters. With the level, they make a replay. */
+    get path() { return played().map(h => h.dir).join(''); },
     get won() { return won; },
     /** The aimed direction, or null. */
     get armed() { return armed; },
@@ -39,6 +42,15 @@ export function createTurns() {
       decor = decorAfter(state, decor, dir, r);
       state = r.next; armed = null; won = isWon(state);
       return { kind: 'moved', dir, r, prev, won };
+    },
+
+    /**
+     * Makes `board`, wearing `faces`, the board in hand and the level, in one step that `undo` takes
+     * back. `within`: the change is part of the edit made last, and `undo` takes both back at once.
+     */
+    edit(board, faces, { within = false } = {}) {
+      if (!within) history.push({ board: state, decor, dir: null });
+      state = board; decor = faces; won = false; armed = null;
     },
 
     undo() {

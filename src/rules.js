@@ -1227,7 +1227,7 @@ export function magnetActs(s) {
  * When a board comes round again, `bounces` lists the cells that the things that moved since then
  * stand on.
  */
-export function settleMagnets(next, trace) {
+function settleMagnets(next, trace) {
   const passes = [], seen = new Map();
   for (;;) {
     // Found before any is asked, so a magnet that walks on down the raster is not asked twice.

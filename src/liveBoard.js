@@ -110,6 +110,20 @@ export async function createLiveBoard({ cv, pixel, state, onFlash, look, drawn, 
       if(tape.steps.length){ motion.snapDoor(); rewind.play(tape); }
       return res;
     },
+    /**
+     * Puts an edit of the board on the stage. `apply(kept)` makes the edit on the board, where
+     * `kept` is the stage from before it, and answers `{ stage, prev, r }`: the stage to show, and,
+     * when the edit plays out, the board `prev` that the steps of `r` start from. `within`: the
+     * edit is part of the one made last, and `undo` goes back past both.
+     */
+    edit(apply, { within = false } = {}){
+      cancel();
+      const kept = structuredClone(motion.stage), { stage, prev, r } = apply(kept);
+      if(!within) rewind.start(kept);
+      motion.restore(stage);
+      if(r) motion.unfold(prev, r);
+      render();
+    },
     /** Drops what the room before left on the stage. `rest` builds the next one. */
     clear(){ cancel(); motion.newRoom(); rewind.reset(); clips.reset(); },
     /** The stage built fresh from the board in hand. `seed` deals the draw seeds. */

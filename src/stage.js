@@ -82,7 +82,7 @@ export function stageFrom(state, seed = 1, decor = null) {
     return sp;
   };
 
-  mint(RACCOON, state.rac.x, state.rac.y);
+  if (state.rac) mint(RACCOON, state.rac.x, state.rac.y);
 
   // Scanned in board order, so a board always mints the same ids and seeds.
   const seenCart = new Set(), seenPid = new Set();
@@ -157,13 +157,29 @@ export function face(stage, dir) {
   stage.sprites.find(sp => sp.kind === RACCOON).heading = dir;
 }
 
+const facingOf = sp => ({ heading: sp.heading, lie: sp.lie, soaked: sp.soaked });
+
 /** Which way everything on a settled stage faces, by handle: what `stageFrom` takes back. */
-function decorOf(stage) {
+export function decorOf(stage) {
   const out = new Map();
   for (const sp of stage.sprites)
-    if (!sp.dying && !sp.spent && (sp.heading || sp.lie || sp.soaked)) out.set(sp.handle, { heading: sp.heading, lie: sp.lie, soaked: sp.soaked });
+    if (!sp.dying && !sp.spent && (sp.heading || sp.lie || sp.soaked)) out.set(sp.handle, facingOf(sp));
   for (const [h, under] of stage.covered) out.set(h, { under });
   return out;
+}
+
+/**
+ * Gives each sprite of `to` the draw seed and the facing of the sprite of `from` that is the same
+ * thing: the same kind, standing where `whereNow(sp)` says that sprite went. A stage built fresh
+ * deals the seeds again, and this keeps the look of a thing that an edit did not touch.
+ */
+export function carryLook(from, to, whereNow = sp => [sp.x, sp.y]) {
+  const key = (sp, [x, y]) => `${sp.kind} ${sp.o ?? ''} ${x},${y}`;
+  const now = new Map(to.sprites.map(sp => [key(sp, [sp.x, sp.y]), sp]));
+  for (const sp of from.sprites) {
+    const same = !sp.dying && !sp.spent && now.get(key(sp, whereNow(sp)));
+    if (same) Object.assign(same, { seed: sp.seed, ...facingOf(sp) });
+  }
 }
 
 /** Which way things face after the raccoon is pressed `dir` on `state`, wearing `decor`, where `r`

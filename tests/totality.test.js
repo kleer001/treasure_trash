@@ -24,6 +24,10 @@ test('every piece that covers several cells has a pool of letters to be written 
   assert.deepEqual(spans.filter(r => !r.glyph).map(r => r.name), []);
 });
 
+test('every piece is on the level editor shelf, or turns from one that is', () => {
+  assert.deepEqual(rows.filter(r => !r.shelf).map(r => r.name), []);
+});
+
 test('every piece has a drawing', () => {
   assert.deepEqual(rows.filter(r => r.drawing === false).map(r => r.name), []);
 });

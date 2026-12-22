@@ -5,7 +5,8 @@
 // It takes its element at the boundary the way `progress` takes its store, so what it writes
 // can be read by a plain object in a test.
 import { OCCUPANTS, restsOn } from './rules.js';
-import { census } from './stage.js';
+import { census, stageFrom } from './stage.js';
+import { toGrid } from './format.js';
 
 // Occupant names come from rules.js, so a log line names a piece as the engine does. Derived
 // rather than listed: a code added to the engine is named here without a second edit.
@@ -86,6 +87,25 @@ export function createDebugLog(el, cap = 240) {
  * `read` is how it reaches the game: the game hands over questions rather than its variables, so
  * the probe cannot build a stage the game would not have built.
  */
+/**
+ * A probe of `board`, a live board, and `turns`, the board and history behind it. `seed()` is the
+ * draw seed of the room's stage, `level()` names the room, and `mute(v)` hushes the page.
+ */
+export const probeBoard = (board, turns, { seed, level, mute }) => createProbe({
+  stage: () => board.stage,
+  refStage: () => stageFrom(turns.state, seed(), turns.decor),
+  decor: () => turns.decor,
+  grid: () => toGrid(turns.state),
+  idle: () => !board.animating(),
+  level, mute,
+  moves: () => turns.moves,
+  won: () => turns.won,
+  armed: () => turns.armed,
+  hold: board.hold,
+  run: board.run,
+  step: (n = 1) => board.step(n),
+});
+
 export function createProbe(read) {
   const errors = [];
   // The throw that matters happens inside an animation frame, where nothing is awaiting it: it

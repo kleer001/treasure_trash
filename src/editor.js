@@ -1,0 +1,199 @@
+// The level editor: the room is the board you play, and you change it by hand as you play it.
+import { createTurns } from './turns.js';
+import { createLiveBoard } from './liveBoard.js';
+import { probeBoard } from './debug.js';
+import { KEY, pageKey } from './keys.js';
+import { emptyBoard, pickUp, setDown, turn, paint, wipe, hasPaint, resize, settled, PAINT_NAMES } from './place.js';
+import { shelfBoard } from './shelf.js';
+import { stageFrom, carryLook, decorOf } from './stage.js';
+import { stateKey } from './rules.js';
+
+const NEW_SIZE = 8, SEED = 1;
+// A press that moves less than this, in screen px, is a click.
+const CLICK_PX = 4;
+const $ = id => document.getElementById(id);
+
+const turns = createTurns();
+turns.reset(emptyBoard(NEW_SIZE, NEW_SIZE));
+const shelf = shelfBoard();
+
+const boardCv = $('board'), shelfCv = $('shelf');
+const roomView = await createLiveBoard({ cv: boardCv, pixel: true, state: () => turns.state, onFlash: () => {},
+  look: () => ({ armed: turns.armed, fan: false }), drawn: () => fit(boardCv, $('roomwrap'), EDGE_PX) });
+const shelfView = await createLiveBoard({ cv: shelfCv, pixel: true, state: () => shelf, onFlash: () => {},
+  look: () => ({ armed: null, fan: false }), drawn: () => fit(shelfCv, $('shelfwrap')) });
+roomView.rest(SEED, null);
+shelfView.rest(SEED, null);
+
+// ---- edits ----
+
+/** The sprites that `thing` stands as, set down alone on the room with its pressed cell on `at`. */
+const spritesOf = (thing, at) =>
+  stageFrom(setDown(emptyBoard(turns.state.cols, turns.state.rows), thing, at).board, SEED).sprites;
+
+/** Where each sprite of the room went, when the thing that stood as `was` now stands as `now`. */
+function moved(was, now) {
+  const went = new Map(), left = [...now];
+  for (const sp of was) {
+    const i = left.findIndex(n => n.kind === sp.kind && n.o === sp.o);
+    went.set(`${sp.kind} ${sp.x},${sp.y}`, left.splice(i, 1)[0]);
+  }
+  return sp => { const w = went.get(`${sp.kind} ${sp.x},${sp.y}`); return w ? [w.x, w.y] : [sp.x, sp.y]; };
+}
+
+/** A stage for `board` that keeps the look of each thing on `kept`. */
+function stageFor(board, kept, whereNow) {
+  const stage = stageFrom(board, SEED, null);
+  carryLook(kept, stage, whereNow);
+  return stage;
+}
+
+/**
+ * Makes `board` the level, its magnets pulled. `whereNow` says where each sprite of the board in
+ * hand went. `drop`, when the edit set a thing down, is `{ before, step }`: the board without the
+ * thing, and the step that `setDown` answered, which plays when the ground took the thing.
+ * `within`: the edit is part of the one made last. Answers whether the board took the edit.
+ */
+function commit(board, { whereNow, drop, within = false } = {}) {
+  const level = settled(board);
+  if (!level) return;
+  roomView.edit(kept => {
+    const stage = stageFor(level, kept, whereNow);
+    turns.edit(level, decorOf(stage), { within });
+    if (!drop?.step.gone.length || stateKey(level) !== stateKey(board)) return { stage };
+    return { stage: stageFor(drop.before, kept, whereNow), prev: drop.before,
+      r: { ok: true, steps: [drop.step], frames: [drop.before, board] } };
+  }, { within });
+  return true;
+}
+
+/** Moves the thing pressed at `from` on `source` to cell `to` of the room, or off it when `to` is null. */
+function carry(source, from, to, cartToo) {
+  const onRoom = source === 'room';
+  const up = pickUp(onRoom ? turns.state : shelf, from, { cart: cartToo });
+  if (!up) return;
+  const base = onRoom ? up.board : turns.state;
+  if (!to) { if (onRoom) commit(base); return; }
+  const down = setDown(base, up.thing, to);
+  if (!down) return;
+  commit(down.board, { whereNow: onRoom ? moved(spritesOf(up.thing, from), spritesOf(up.thing, to)) : undefined,
+    drop: { before: base, step: down.step } });
+}
+
+function turnAt(at) {
+  const t = turn(turns.state, at);
+  if (t) commit(t.board, { whereNow: moved(spritesOf(t.was, at), spritesOf(t.now, at)), drop: t });
+}
+
+function grow(side, by) {
+  const next = resize(turns.state, side, by);
+  if (!next) return;
+  const dx = side === 'left' ? by : 0, dy = side === 'top' ? by : 0;
+  commit(next, { whereNow: sp => [sp.x + dx, sp.y + dy] });
+}
+
+// ---- paint ----
+
+let brush = null;
+for (const name of PAINT_NAMES) {
+  const b = $(`paint-${name}`);
+  b.onclick = () => {
+    brush = brush === name ? null : name;
+    for (const n of PAINT_NAMES) $(`paint-${n}`).classList.toggle('on', n === brush);
+    boardCv.classList.toggle('painting', !!brush);
+  };
+}
+
+/** One stroke is one edit: the first cell makes it, and each cell after changes it. */
+function strokeAt(stroke, at) {
+  const key = String(at);
+  if (stroke.done.has(key)) return;
+  stroke.done.add(key);
+  const next = (stroke.wipes ? wipe : paint)(turns.state, at, stroke.name);
+  if (!next) return;
+  if (commit(next, { within: stroke.started })) stroke.started = true;
+}
+
+// ---- the pointer ----
+
+const cellOf = (cv, s, e) => {
+  const r = cv.getBoundingClientRect();
+  const at = [Math.floor((e.clientX - r.left) / r.width * s.cols), Math.floor((e.clientY - r.top) / r.height * s.rows)];
+  return at[0] >= 0 && at[1] >= 0 && at[0] < s.cols && at[1] < s.rows ? at : null;
+};
+let press = null;
+
+boardCv.addEventListener('pointerdown', e => {
+  const at = cellOf(boardCv, turns.state, e);
+  if (!at) return;
+  e.preventDefault();
+  if (brush) {
+    press = { stroke: { name: brush, wipes: hasPaint(turns.state, at, brush), done: new Set(), started: false } };
+    strokeAt(press.stroke, at);
+  } else press = { source: 'room', at, x: e.clientX, y: e.clientY, cartToo: e.shiftKey };
+});
+shelfCv.addEventListener('pointerdown', e => {
+  const at = cellOf(shelfCv, shelf, e);
+  if (!at || !pickUp(shelf, at)) return;
+  e.preventDefault();
+  press = { source: 'shelf', at, x: e.clientX, y: e.clientY };
+});
+addEventListener('pointermove', e => {
+  if (!press?.stroke) return;
+  const at = cellOf(boardCv, turns.state, e);
+  if (at) strokeAt(press.stroke, at);
+});
+addEventListener('pointerup', e => {
+  const p = press;
+  press = null;
+  if (!p || p.stroke) return;
+  if (p.source === 'room' && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_PX) { turnAt(p.at); return; }
+  carry(p.source, p.at, cellOf(boardCv, turns.state, e), p.cartToo);
+});
+
+// ---- the sides ----
+
+for (const b of document.querySelectorAll('[data-side]'))
+  b.onclick = () => grow(b.dataset.side, Number(b.dataset.by));
+
+// ---- the keys ----
+
+function act(dir) {
+  if (!turns.state.rac) return;
+  roomView.press(dir, moving => turns.press(dir, { moving, arm: false }));
+  roomView.render();
+}
+function undo() {
+  if (roomView.undo(() => turns.undo()).kind !== 'none') roomView.render();
+}
+function toLevel() {
+  while (turns.moves) undo();
+}
+
+addEventListener('keydown', e => {
+  if (!pageKey(e)) return;
+  if (e.key in KEY) { e.preventDefault(); act(KEY[e.key]); }
+  else if (e.key === 'u' || e.key === 'U') undo();
+  else if (e.key === 'r' || e.key === 'R') toLevel();
+});
+$('undo').onclick = undo;
+$('reset').onclick = toLevel;
+
+// ---- size on screen ----
+
+// The room's area also holds the buttons on each side of the board.
+const EDGE_PX = 80;
+
+/** Sizes canvas `cv` to whole screen px for each art px, as large as `room` holds less `edge` px. */
+function fit(cv, room, edge = 0) {
+  const r = room.getBoundingClientRect();
+  const k = Math.max(1, Math.floor(Math.min((r.width - edge) / cv.width, (r.height - edge) / cv.height)));
+  const w = `${cv.width * k}px`, h = `${cv.height * k}px`;
+  if (cv.style.width !== w || cv.style.height !== h) { cv.style.width = w; cv.style.height = h; }
+}
+new ResizeObserver(() => { roomView.render(); shelfView.render(); }).observe(document.body);
+roomView.render();
+shelfView.render();
+
+if (new URLSearchParams(location.search).has('debug'))
+  window.__tt = probeBoard(roomView, turns, { seed: () => SEED, level: () => 'editor', mute: () => {} });

@@ -132,10 +132,13 @@ function turned(thing) {
   }
 }
 
-/** Turns the top thing of cell `at` a quarter clockwise about that cell. Answers as `setDown` does. */
+/**
+ * Turns the top thing of cell `at` a quarter clockwise about that cell. Answers as `setDown` does,
+ * with `before`, the board without the thing, `was`, the thing, and `now`, the thing turned.
+ */
 export function turn(s, at) {
-  const up = pickUp(s, at), next = up && turned(up.thing);
-  return next ? setDown(up.board, next, at) : null;
+  const up = pickUp(s, at), now = up && turned(up.thing), down = now && setDown(up.board, now, at);
+  return down ? { ...down, before: up.board, was: up.thing, now } : null;
 }
 
 /** The grounds a stroke lays, by name: whether a cell has it, and how it is laid and taken off. */

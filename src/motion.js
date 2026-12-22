@@ -156,6 +156,8 @@ export function createMotion({ clips, pixel, state, clock, since, kick, onFlash 
       startMv(res.prev, r);
       if(r.kind === 'tear') clips.startRip(dir, r.steps[0], pose);
     },
+    /** Plays the steps of `r`, an answer of the shape `explain` traces, from board `prev`, with no press. */
+    unfold(prev, r){ startMv(prev, r); },
     /** Cuts the move in play short, landed. */
     land(){ landMv(); busy = false; pose = null; },
     // Cutting an action short still has to LAND it: the board was committed the moment the shove
