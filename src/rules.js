@@ -2048,15 +2048,18 @@ export function bagsLeft(s) {
   return k;
 }
 
+const cartTrash = c => isCart(c) && c.o === TRASH;
 export function trashHeld(s) {
   let k = 0;
   for (const row of s.cells) for (const c of row)
-    if (isCart(c) && c.o === TRASH) k++;
+    if (cartTrash(c)) k++;
   return k;
 }
+export const holdsGarbage = c => BAGS_IN[c.o] !== undefined || cartTrash(c);
+export const garbageLeft = s => bagsLeft(s) + trashHeld(s);
 
 const atExit = s => cell(s, s.rac.x, s.rac.y).exit;
-export const exitLit = s => bagsLeft(s) === 0 && trashHeld(s) === 0;
+export const exitLit = s => garbageLeft(s) === 0;
 export const isWon = s => exitLit(s) && atExit(s);
 
 const SEP = '#';                        // below 65, which is the floor every lane is packed off

@@ -16,8 +16,12 @@ export async function loadRooms() {
  */
 export const saveRooms = (open, changes) => postJson(ROOMS, { open, rooms: changes });
 
-/** A room as the file keeps it: the level, which way each thing on it faces, and the note. */
-export const roomOf = ({ board, faces }, note) => JSON.parse(JSON.stringify({ board, faces: faces && [...faces], note }));
+/**
+ * A room as the file keeps it: the level, which way each thing on it faces, the note, and `win`, the
+ * keys of a win by the owner as `lurd` letters, or null.
+ */
+export const roomOf = ({ board, faces }, note, win) =>
+  JSON.parse(JSON.stringify({ board, faces: faces && [...faces], note, win }));
 
 /** Which way each thing on `room` faces, as `stageFrom` takes it. */
 export const facesOf = room => room.faces && new Map(room.faces);

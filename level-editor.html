@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Treasure Trash — level editor</title>
 <style>
-  :root{ --ink:#1a1a1a; --muted:#5a5a5a; --line:#dcdcdc; --panel:#f5f5f2; --yel:#ffcf00 }
+  :root{ --ink:#1a1a1a; --muted:#5a5a5a; --line:#dcdcdc; --panel:#f5f5f2; --yel:#ffcf00; --red:#ff4b3e; --green:#3cb44b }
   *{ box-sizing:border-box }
   html,body{ height:100%; margin:0 }
   body{ display:grid; grid-template-columns:min(40vw,36rem) minmax(0,1fr); gap:1rem; padding:1rem; background:#fff; color:var(--ink);
@@ -25,8 +25,12 @@
   .edge.v{ flex-direction:column }
   .edge button{ padding:0 .5rem; min-width:2rem }
   #status{ align-self:center; color:var(--muted) }
+  #says{ align-self:center }
+  #check.green{ background:var(--green); color:#fff }
+  #check.red{ background:var(--red); color:#fff }
+  #check.unknown{ background:#d8d8d8 }
   #note{ font:inherit; width:100%; resize:vertical; border:2px solid var(--line); border-radius:4px; padding:.3rem }
-  body.unsaved{ outline:6px solid #ff4b3e; outline-offset:-6px }
+  body.unsaved{ outline:6px solid var(--red); outline-offset:-6px }
   body.unsaved #status{ color:#c0291e; font-weight:700 }
 </style>
 </head>
@@ -49,6 +53,8 @@
   <div class="row">
     <button id="undo">undo (U)</button>
     <button id="reset">reset (R)</button>
+    <button id="check">check level</button>
+    <span id="says"></span>
   </div>
   <div class="wrap" id="shelfwrap"><canvas id="shelf"></canvas></div>
 </div>

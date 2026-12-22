@@ -15,6 +15,19 @@ export class TooManyStates extends Error {
 }
 
 /**
+ * Presses each direction on board `s`, in `DIR_ORDER`: `took(dir, r, key)` for each press the rules
+ * take, where `r` is the answer of `explain` and `key` the state key of `r.next`, and `refused(r)`,
+ * when given, for each press they refuse.
+ */
+export function pressAll(s, took, refused) {
+  for (const dir of DIR_ORDER) {
+    const r = explain(s, dir);
+    if (r.ok) took(dir, r, stateKey(r.next));
+    else refused?.(r);
+  }
+}
+
+/**
  * Enumerate the level's whole state graph.
  *
  * `opts.maxStates` bounds the enumeration and THROWS `TooManyStates` when the bound is passed.
@@ -47,17 +60,14 @@ export function analyze(start, opts = {}) {
     const next = [];
     for (const key of frontier) {
       const node = states.get(key);
-      for (const dir of DIR_ORDER) {
-        const r = explain(node.state, dir);
-        if (!r.ok) { if (r.reason === 'exit') exitRefusals++; continue; }
-        const k = stateKey(r.next);
+      pressAll(node.state, (dir, r, k) => {
         if (!states.has(k)) {
           if (states.size >= maxStates) throw new TooManyStates(maxStates);
           states.set(k, { state: r.next, depth: node.depth + 1, edges: [], prev: key, prevAction: { dir, kind: r.kind } });
           next.push(k);
         }
         node.edges.push({ dir, kind: r.kind, to: k });
-      }
+      }, r => { if (r.reason === 'exit') exitRefusals++; });
     }
     frontier = next;
   }
@@ -211,13 +221,10 @@ export function* deadScan(start, opts = {}) {
     const next = [];
     for (const [key, s] of frontier) {
       const outs = [];
-      for (const dir of DIR_ORDER) {
-        const r = explain(s, dir);
-        if (!r.ok) continue;
-        const k = stateKey(r.next);
+      pressAll(s, (dir, r, k) => {
         outs.push(k);
         if (!seen.has(k)) { seen.add(k); next.push([k, r.next]); }
-      }
+      });
       adj.set(key, outs);
       if (isWon(s)) wins.push(key);
       if (seen.size > maxStates) return null;

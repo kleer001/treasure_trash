@@ -8,6 +8,7 @@ import { shelfBoard } from './shelf.js';
 import { stageFrom, carryLook, decorOf } from './stage.js';
 import { stateKey } from './rules.js';
 import { loadRooms, saveRooms, roomOf, facesOf } from './rooms.js';
+import { atOnce } from './winSearch.js';
 
 const NEW_SIZE = 8, SEED = 1;
 // A press that moves less than this, in screen px, is a click.
@@ -164,6 +165,7 @@ function act(dir) {
   if (!turns.state.rac) return;
   roomView.press(dir, moving => turns.press(dir, { moving, arm: false }));
   roomView.render();
+  if (turns.won) { win = turns.path; saveRoom(); }
 }
 function undo() {
   if (roomView.undo(() => turns.undo()).kind === 'none') return;
@@ -183,6 +185,45 @@ addEventListener('keydown', e => {
 $('undo').onclick = undo;
 $('reset').onclick = toLevel;
 
+// ---- check level ----
+
+const CAN_WIN = { color: 'green', text: () => 'It can be won.' };
+const VERDICTS = {
+  played: CAN_WIN,
+  found: CAN_WIN,
+  missing: { color: 'red', text: v => `There is no ${v.what}.` },
+  none: { color: 'red', text: v => v.garbage ? `No win. At best, ${v.garbage} garbage is left.` : 'No win. He cannot reach the exit.' },
+  looking: { color: 'unknown', text: () => 'Still looking.' },
+  unknown: { color: 'unknown', text: () => 'Too many positions to search. Win it to prove it.' },
+};
+
+// `win`: the keys of the owner's last win, which count while they still win the level.
+let win = null, verdict = null, judged = null, searched = false, worker = null, told = false;
+
+function say(v) {
+  verdict = v;
+  $('check').className = VERDICTS[v.kind].color;
+  $('says').textContent = told ? VERDICTS[v.kind].text(v) : '';
+  return v;
+}
+
+const stop = () => { worker?.terminate(); worker = null; };
+
+/** Judges the level, and answers the verdict: at once from the board and the owner's win, or else by one search off the page. */
+function judge() {
+  const { board } = turns.level, key = JSON.stringify(board), now = atOnce(board, win);
+  if (key !== judged) { judged = key; searched = false; told = false; stop(); }
+  if (now) { stop(); return say(now); }
+  if (searched) return verdict;
+  searched = true;
+  worker = new Worker(new URL('./winSearch.worker.js', import.meta.url), { type: 'module' });
+  worker.onmessage = e => { stop(); say(e.data); };
+  worker.postMessage(board);
+  return say({ kind: 'looking' });
+}
+
+$('check').onclick = () => { told = true; say(verdict); };
+
 // ---- rooms ----
 
 const ids = () => Object.keys(store.rooms).sort((a, b) => a - b);
@@ -198,7 +239,7 @@ function send(changes) {
 }
 
 function saveRoom() {
-  const room = roomOf(turns.level, $('note').value);
+  const room = roomOf(turns.level, $('note').value, judge().kind === 'played' ? win : null);
   if (JSON.stringify(room) === JSON.stringify(store.rooms[open])) return;
   store.rooms[open] = room;
   send({ [open]: room });
@@ -225,6 +266,8 @@ function show(id, changes) {
   roomView.rest(SEED, turns.decor);
   roomView.render();
   $('note').value = room.note;
+  win = room.win;
+  judge();
   list();
   if (changes) send(changes);
 }
@@ -232,7 +275,7 @@ function show(id, changes) {
 /** Opens a new empty room, and saves it with `changes`. */
 function newRoom(changes = {}) {
   const id = String(Math.max(0, ...ids().map(Number)) + 1);
-  store.rooms[id] = roomOf({ board: emptyBoard(NEW_SIZE, NEW_SIZE), faces: null }, '');
+  store.rooms[id] = roomOf({ board: emptyBoard(NEW_SIZE, NEW_SIZE), faces: null }, '', null);
   show(id, { ...changes, [id]: store.rooms[id] });
 }
 
