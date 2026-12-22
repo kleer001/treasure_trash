@@ -9,11 +9,7 @@ import { createCrowDebug } from './crowDebug.js';
 import { createWatch } from './crowWatch.js';
 import { createPlay, tell } from './play.js';
 import { mulberry32 } from './rng.js';
-import { createSprites } from './sprites.js';
-import { createPixelSprites, loadPixelArt, PIXEL_CELL } from './pixel.js';
 import { createScreen, loadScreenArt } from './screen.js';
-import { createClips } from './clips.js';
-import { FRAME_MS, FRAME_RATE } from './art/timing.js';
 import { tracings } from './art/canTip.js';
 import { createWipeTune } from './wipeTune.js';
 import { createSound } from './sound.js';
@@ -21,20 +17,12 @@ import { createLostScan } from './lostScan.js';
 import { createHud, pad } from './hud.js';
 import { createPicker } from './picker.js';
 import { createCrowPanel } from './crowPanel.js';
-import { createBoardPaint } from './boardPaint.js';
-import { createRewind } from './rewind.js';
 import { createWinWipe, WIPE } from './winWipe.js';
-import { createMotion } from './motion.js';
+import { createLiveBoard } from './liveBoard.js';
 import { stageFrom } from './stage.js';
 
 // The pixel art is one canvas pixel to an art pixel, scaled up whole. `?plain` draws the placeholder shapes.
 const PIXEL = !new URLSearchParams(location.search).has('plain');
-const CS = PIXEL ? PIXEL_CELL : 76, PAD=9;
-// The animation clock, in ms. `?debug` can hold it and step it a frame at a time.
-let heldMs = null;
-const clockMs = () => heldMs ?? performance.now();
-const TWOS = 2 * 1000 / FRAME_RATE;
-const since = t0 => Math.floor((clockMs() - t0) / TWOS) * TWOS;
 
 const LEVELS = [];
 // One entry per act: { label, from, to } as indices into LEVELS. The picker folds on it.
@@ -51,43 +39,42 @@ if(dbg){ document.getElementById('dbg').hidden = false; document.body.classList.
 // once the packs have loaded, since what he notices depends on the running order.
 let crow = null, watch = null, play = null;
 let crowDbg = null;
-const crowPanel = createCrowPanel({ pixel: PIXEL, clock: clockMs, since, present: () => present(),
+const cv=document.getElementById('cv');
+const board = await createLiveBoard({ cv, pixel: PIXEL, state: () => play.state, onFlash: () => sound.beep(false),
+  look: () => ({ armed: play.armed, fan: LEVELS[play.cur].fan === true }),
+  drawn: full => { paintHud(); if(full && PIXEL) present(); },
+  overlay: {
+    step: moving => {
+      if(winWipe.step(moving) !== 'handover') return false;
+      handOver(true);
+      return true;
+    },
+    look: () => ({ leaving: winWipe.leaving(), leave: winWipe.live ? winWipe.style : null, wall: winWipe.live ? winWipe.drawWall : null }),
+    live: () => winWipe.live,
+    started: () => winWipe.started,
+    cancel: () => winWipe.cancel(),
+  },
+});
+const { clock, since, kick, render } = board;
+const crowPanel = createCrowPanel({ pixel: PIXEL, clock, since, present: () => present(),
   els: { box: document.getElementById('crow'), veil: document.getElementById('veil'),
     face: document.getElementById('crowface'), line: document.getElementById('crowline') } });
 const now = crowPanel.now;
 let beat = false;      // this run set a new record for the room, and the win screen says so
 let blocked = null;   // { cells, reason, dir }
-let raf = 0;
 
 let wipeSet = WIPE;
 const winWipe = createWinWipe({ pixel: PIXEL, settings: () => wipeSet, room: () => play.cur, crow: () => crow, now,
-  clock: clockMs, since, chime: () => sound.chime(), kick: () => kick() });
+  clock, since, chime: () => sound.chime(), kick });
 
 const sendNote = note => fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(note) }).then(r => { if(!r.ok) throw new Error(`HTTP ${r.status}`); });
 if(new URLSearchParams(location.search).has('wipe'))
   wipeSet = createWipeTune(document.getElementById('wtune'), WIPE, {
-    replay: () => { if(!play.won && !motion.moving && !winWipe.live) winWipe.start(true); },
+    replay: () => { if(!play.won && !board.moving && !winWipe.live) winWipe.start(true); },
     snap: () => ({ level: LEVELS[play.cur].id, room: play.cur, last: winWipe.last }),
     send: sendNote,
   });
-
-// One ticker for every animation, so a rejection, a slide and the wipe cannot
-// fight over `raf`.
-const kick = () => { raf ||= requestAnimationFrame(tick); };
-function tick(){
-  raf = 0;
-  if(rewind.playing) rewind.step();
-  motion.step();
-  if(winWipe.step(motion.moving) === 'handover'){ handOver(true); return; }
-  clips.prune();
-  render();
-  if(!animating()) rewind.still();
-  if(animating({ shimmer: true })) kick();
-}
-/** Whether anything drawn is still changing. `shimmer` also counts the lit door, which never stops. */
-const animating = ({ shimmer = false } = {}) =>
-  motion.live({ shimmer }) || winWipe.live || rewind.playing || clips.anyLive();
 
 function handOver(keep = false){
   const w = winWipe.detach();
@@ -98,62 +85,44 @@ function handOver(keep = false){
     render(); kick();
   }
 }
-const cancelAnim = () => {
-  if(raf) cancelAnimationFrame(raf); raf = 0;
-  motion.cancel(); winWipe.cancel(); rewind.end();
-};
-
 // ---- input ----
 function act(dir){
   sound.unlock();
   if(play.won){ handOver(); return; }
-  rewind.end();
   if(winWipe.live){ winWipe.cancel(); render(); }
-  if(motion.refusing){ cancelAnim(); render(); }
-  const res = play.press(dir, motion.moving);
+  const res = board.press(dir, moving => play.press(dir, moving));
   const r = res.r;
-  if(res.kind === 'busy'){ motion.markBusy(); render(); }
-  else if(res.kind === 'refused'){
-    motion.refuse(dir, r);
+  if(res.kind === 'refused'){
     dbg?.refused(dir, r);
     dbg?.decor(play.decor);
     blocked = { cells:r.blame, reason:r.reason, dir };
-    render();
   }
-  else if(res.kind === 'armed'){ blocked = null; sound.beep(true); render(); }
-  else {
-    // A cut move ends its tape on the landed drawing, so its rewind jumps where this play did.
-    if(motion.moving){ motion.land(); render(); }
-    const kept = structuredClone(motion.stage);
-    motion.play(dir, res);
+  else if(res.kind === 'armed'){ blocked = null; sound.beep(true); }
+  else if(res.kind === 'moved'){
     dbg?.action(play.moves, dir, res.prev.rac, r);
     dbg?.decor(play.decor);
     blocked = null;
-    rewind.start(kept);
     if(play.won){ beat = res.beat; winWipe.start(); dbg?.note(`won in ${play.moves}`); }
     readLost();
-    render();
   }
+  render();
   tell(watch, now(), res);
 }
 function undo(){
-  cancelAnim();
-  const res = play.undo();
+  const res = board.undo(() => play.undo());
   if(res.kind === 'none') return;
-  const tape = rewind.pop();
-  blocked=null; motion.restore(tape.stage); clips.reset();
-  if(tape.steps.length){ motion.snapDoor(); rewind.play(tape); }
+  blocked=null;
   readLost(); render(); dbg?.note(`undo -> ${play.moves}`);
   tell(watch, now(), res);
 }
 function restart(){ load(play.cur, true); }
 function load(i, again = false){
-  cancelAnim(); motion.newRoom(); rewind.reset(); clips.reset();
+  board.clear();
   const res = play.load(i, again);
   blocked=null; beat=false;
   lostScan.start(play.state);
   dbg?.note(`-- ${pad(LEVELS[play.cur].id)} ${LEVELS[play.cur].name ?? ''} --`);
-  motion.rest(play.cur + 1, play.decor); render();
+  board.rest(play.cur + 1, play.decor); render();
   tell(watch, now(), res);
 }
 
@@ -173,44 +142,19 @@ const lostScan = createLostScan({ askIdle, dropIdle, onVerdict: dead => {
 const readLost = () => lostScan.check(play.state, play.won);
 
 // ---- render ----
-const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
-const SP = PIXEL ? createPixelSprites({ ctx, art: await loadPixelArt(new URL('./art/', import.meta.url)) })
-  : createSprites({ ctx, cell: CS, pad: PAD });
-const clips = createClips({ pixel: PIXEL, art: SP, stage: () => motion.stage, clock: clockMs, since, frame: FRAME_MS });
-const motion = createMotion({ clips, pixel: PIXEL, state: () => play.state, clock: clockMs, since, kick: () => kick(),
-  onFlash: () => sound.beep(false) });
 // In the pixel art the room is drawn off screen, and the screen frames it.
 const screenCv = document.getElementById('screen');
-const screen = PIXEL ? createScreen({ canvas: screenCv, art: await loadScreenArt(new URL('./art/', import.meta.url)), C: CS }) : null;
+const screen = PIXEL ? createScreen({ canvas: screenCv, art: await loadScreenArt(new URL('./art/', import.meta.url)), C: board.cs }) : null;
 // Where the screen may go: the page's width, and the window's height below the screen's top edge.
 const screenSpace = () => ({ w: document.documentElement.clientWidth,
   h: innerHeight - (screenCv.getBoundingClientRect().top + scrollY), dpr: devicePixelRatio });
 let space = null;
 if(PIXEL){ document.body.classList.add('pixel'); space = screenSpace(); addEventListener('resize', () => { space = screenSpace(); kick(); }); }
 if(PIXEL) for(const job of tracings()) askIdle(job);
-const rewind = createRewind({ ctx, pixel: PIXEL, clock: clockMs, since, kick: () => kick() });
-const painter = createBoardPaint({ ctx, art: SP, clips, cs: CS, pad: PAD, pixel: PIXEL });
-
-function render(){
-  if(rewind.playing){ paintHud(); return; }
-  const s=play.state;
-  if(PIXEL) motion.syncDoor();
-  cv.width=s.cols*CS; cv.height=s.rows*CS;
-  painter.paint({
-    state:s, board:motion.board, stage:motion.stage, sprites:motion.stage.sprites,
-    ...motion.view(), moving: motion.moving,
-    armed: play.armed, fan: LEVELS[play.cur].fan === true,
-    w:cv.width, h:cv.height, cs:CS,
-    leaving: winWipe.leaving(), leave: winWipe.live ? winWipe.style : null, wall: winWipe.live ? winWipe.drawWall : null,
-  });
-  if(rewind.recording) rewind.record(winWipe.started);
-  paintHud();
-  if(PIXEL) present();
-}
 
 function paintHud(){
   hud.paint({ level: LEVELS[play.cur], state: play.state, moves: play.moves, won: play.won, armed: play.armed,
-    busy: motion.busy, blocked, beat, lost: lostScan.lost });
+    busy: board.busy, blocked, beat, lost: lostScan.lost });
 }
 
 function present(){
@@ -301,19 +245,19 @@ const picker = createPicker({
 // reference stage on a seed the game did not use, or read a board mid-animation and call the
 // difference a fault. It is built after boot, since `idle` reads the clips.
 if(dbg) window.__tt = createProbe({
-  stage: () => motion.stage,
+  stage: () => board.stage,
   refStage: () => stageFrom(play.state, play.cur + 1, play.decor),
   decor: () => play.decor,
   grid: () => toGrid(play.state),
-  idle: () => !animating(),
+  idle: () => !board.animating(),
   level: () => LEVELS[play.cur].id,
   moves: () => play.moves,
   won: () => play.won,
   armed: () => play.armed,
   mute: v => sound.mute(v),
-  hold: () => { heldMs = performance.now(); },
-  run: () => { heldMs = null; kick(); },
-  step: (n = 1) => { heldMs += n * 1000 / FRAME_RATE; cancelAnimationFrame(raf); tick(); },
+  hold: board.hold,
+  run: board.run,
+  step: (n = 1) => board.step(n),
 });
 load(0);
 crowPanel.start({ crow, watch, debug: crowDbg, state: () => play.state });

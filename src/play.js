@@ -1,62 +1,41 @@
-// The game loop's bookkeeping, with no screen: the room in hand, its board and history, which way
-// things face, the win, and a tear aimed but not committed. The game draws it and the headless
-// harness times it; both play it through here, so the two cannot keep different books.
-import { explain, isWon, cloneState, MOVE } from './rules.js';
+// The game loop's bookkeeping, with no screen: the running order, the room in hand and its win.
+// Its board is `src/turns.js`. The game draws it and the headless harness times it; both play it
+// through here, so the two cannot keep different books.
 import { toState } from './format.js';
-import { decorAfter } from './stage.js';
+import { createTurns } from './turns.js';
 
 /**
  * `levels` is the running order and `progress` records a win the moment it lands. Every call answers
  * with what happened, as `{ kind, ... }`; `tell` passes that on to the crow.
  */
 export function createPlay({ levels, progress }) {
-  let cur = 0, state = null, history = [], decor = null, won = false, armed = null;
+  let cur = 0;
+  const turns = createTurns();
 
   return {
     get cur() { return cur; },
-    get state() { return state; },
-    get decor() { return decor; },
-    get moves() { return history.length; },
-    /** The moves that made the board, as `lurd` letters. With the room, they make a replay. */
-    get path() { return history.map(h => h.dir).join(''); },
-    get won() { return won; },
-    /** The direction of a push or tear that is aimed and not yet committed. */
-    get armed() { return armed; },
+    get state() { return turns.state; },
+    get decor() { return turns.decor; },
+    get moves() { return turns.moves; },
+    get path() { return turns.path; },
+    get won() { return turns.won; },
+    get armed() { return turns.armed; },
 
     load(i, again = false) {
       cur = (i + levels.length) % levels.length;
-      state = toState(levels[cur]); history = []; decor = null; won = false; armed = null;
-      return { kind: 'loaded', again, cur, state };
+      turns.reset(toState(levels[cur]));
+      return { kind: 'loaded', again, cur, state: turns.state };
     },
 
     /** A direction key. `moving`: a shove is still playing out, and his paws are busy. */
     press(dir, moving) {
-      if (won) return { kind: 'handover' };
-      const r = explain(state, dir, { trace: true });
-      if (moving && (!r.ok || r.kind !== MOVE)) return { kind: 'busy', dir, r };
-      const prev = state;
-      if (!r.ok) {
-        decor = decorAfter(state, decor, dir, r); armed = null;
-        return { kind: 'refused', dir, r, prev };
-      }
-      if (levels[cur].arm === true && r.kind !== MOVE && armed !== dir) {
-        armed = dir;
-        return { kind: 'armed', dir, r };
-      }
-      history.push({ board: cloneState(state), decor, dir });
-      decor = decorAfter(state, decor, dir, r);
-      state = r.next; armed = null;
-      const beat = isWon(state) && progress.record(levels[cur].id, history.length);
-      won = isWon(state);
-      return { kind: 'moved', dir, r, prev, won, beat };
+      if (turns.won) return { kind: 'handover' };
+      const res = turns.press(dir, { moving, arm: levels[cur].arm === true });
+      if (res.kind !== 'moved') return res;
+      return { ...res, beat: res.won && progress.record(levels[cur].id, turns.moves) };
     },
 
-    undo() {
-      if (!history.length) return { kind: 'none' };
-      ({ board: state, decor } = history.pop());
-      won = false; armed = null;
-      return { kind: 'undone' };
-    },
+    undo: () => turns.undo(),
   };
 }
 
