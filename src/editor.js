@@ -7,6 +7,7 @@ import { emptyBoard, pickUp, setDown, turn, paint, wipe, hasPaint, resize, settl
 import { shelfBoard } from './shelf.js';
 import { stageFrom, carryLook, decorOf } from './stage.js';
 import { stateKey } from './rules.js';
+import { loadRooms, saveRooms, roomOf, facesOf } from './rooms.js';
 
 const NEW_SIZE = 8, SEED = 1;
 // A press that moves less than this, in screen px, is a click.
@@ -14,15 +15,15 @@ const CLICK_PX = 4;
 const $ = id => document.getElementById(id);
 
 const turns = createTurns();
-turns.reset(emptyBoard(NEW_SIZE, NEW_SIZE));
 const shelf = shelfBoard();
+const store = await loadRooms();
+let open = null;
 
 const boardCv = $('board'), shelfCv = $('shelf');
 const roomView = await createLiveBoard({ cv: boardCv, pixel: true, state: () => turns.state, onFlash: () => {},
   look: () => ({ armed: turns.armed, fan: false }), drawn: () => fit(boardCv, $('roomwrap'), EDGE_PX) });
 const shelfView = await createLiveBoard({ cv: shelfCv, pixel: true, state: () => shelf, onFlash: () => {},
   look: () => ({ armed: null, fan: false }), drawn: () => fit(shelfCv, $('shelfwrap')) });
-roomView.rest(SEED, null);
 shelfView.rest(SEED, null);
 
 // ---- edits ----
@@ -64,6 +65,7 @@ function commit(board, { whereNow, drop, within = false } = {}) {
     return { stage: stageFor(drop.before, kept, whereNow), prev: drop.before,
       r: { ok: true, steps: [drop.step], frames: [drop.before, board] } };
   }, { within });
+  saveRoom();
   return true;
 }
 
@@ -164,7 +166,9 @@ function act(dir) {
   roomView.render();
 }
 function undo() {
-  if (roomView.undo(() => turns.undo()).kind !== 'none') roomView.render();
+  if (roomView.undo(() => turns.undo()).kind === 'none') return;
+  roomView.render();
+  saveRoom();
 }
 function toLevel() {
   while (turns.moves) undo();
@@ -179,6 +183,69 @@ addEventListener('keydown', e => {
 $('undo').onclick = undo;
 $('reset').onclick = toLevel;
 
+// ---- rooms ----
+
+const ids = () => Object.keys(store.rooms).sort((a, b) => a - b);
+let saves = Promise.resolve();
+
+/** Sends `changes` to the file, one after another, and shows whether the last one was kept. */
+function send(changes) {
+  const status = $('status'), id = open;
+  status.textContent = 'saving';
+  saves = saves.then(() => saveRooms(id, changes)).then(
+    () => { status.textContent = 'saved'; document.body.classList.remove('unsaved'); },
+    e => { status.textContent = `not saved: ${e.message}`; document.body.classList.add('unsaved'); });
+}
+
+function saveRoom() {
+  const room = roomOf(turns.level, $('note').value);
+  if (JSON.stringify(room) === JSON.stringify(store.rooms[open])) return;
+  store.rooms[open] = room;
+  send({ [open]: room });
+  list();
+}
+
+function list() {
+  const el = $('rooms');
+  el.replaceChildren(...ids().map(id => {
+    const b = document.createElement('button'), { cols, rows } = store.rooms[id].board;
+    b.textContent = `${id}  ${cols}×${rows}`;
+    b.classList.toggle('on', id === open);
+    b.onclick = () => show(id, {});
+    return b;
+  }));
+}
+
+/** Opens room `id`, and saves that it is open with `changes`, when given. */
+function show(id, changes) {
+  open = id;
+  const room = store.rooms[id];
+  turns.reset(room.board, facesOf(room));
+  roomView.clear();
+  roomView.rest(SEED, turns.decor);
+  roomView.render();
+  $('note').value = room.note;
+  list();
+  if (changes) send(changes);
+}
+
+/** Opens a new empty room, and saves it with `changes`. */
+function newRoom(changes = {}) {
+  const id = String(Math.max(0, ...ids().map(Number)) + 1);
+  store.rooms[id] = roomOf({ board: emptyBoard(NEW_SIZE, NEW_SIZE), faces: null }, '');
+  show(id, { ...changes, [id]: store.rooms[id] });
+}
+
+$('new').onclick = () => newRoom();
+$('delete').onclick = () => {
+  const gone = open;
+  if (!confirm(`Delete room ${gone}?`)) return;
+  delete store.rooms[gone];
+  const next = ids()[0];
+  if (next) show(next, { [gone]: null }); else newRoom({ [gone]: null });
+};
+$('note').addEventListener('input', saveRoom);
+
 // ---- size on screen ----
 
 // The room's area also holds the buttons on each side of the board.
@@ -192,7 +259,8 @@ function fit(cv, room, edge = 0) {
   if (cv.style.width !== w || cv.style.height !== h) { cv.style.width = w; cv.style.height = h; }
 }
 new ResizeObserver(() => { roomView.render(); shelfView.render(); }).observe(document.body);
-roomView.render();
+if (store.rooms[store.open]) show(store.open);
+else if (ids().length) show(ids()[0], {}); else newRoom();
 shelfView.render();
 
 if (new URLSearchParams(location.search).has('debug'))

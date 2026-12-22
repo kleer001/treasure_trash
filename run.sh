@@ -27,23 +27,63 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         super().end_headers()
 
-    # Notes from the debug panel, appended where a coding session can read them. Only from this
-    # machine: the server listens on every interface.
+    # Writes from the pages, kept where a coding session can read them. Only from this machine:
+    # the server listens on every interface. Each answers an error message, or None when it wrote.
     def do_POST(self):
-        if self.path != "/notes" or self.client_address[0] not in ("127.0.0.1", "::1"):
+        write = {"/notes": note, "/rooms": rooms}.get(self.path)
+        if write is None or self.client_address[0] not in ("127.0.0.1", "::1"):
             self.send_error(404)
             return
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         try:
-            json.loads(body)
+            data = json.loads(body)
         except ValueError:
-            self.send_error(400, "a note is one JSON object")
+            self.send_error(400, "the body is not JSON")
             return
-        os.makedirs("tmp/notes", exist_ok=True)
-        with open("tmp/notes/notes.jsonl", "ab") as f:
-            f.write(body.strip() + b"\n")
+        error = write(body, data)
+        if error:
+            self.send_error(400, error)
+            return
         self.send_response(204)
         self.end_headers()
+
+    def do_GET(self):
+        if self.path != "/rooms":
+            super().do_GET()
+            return
+        body = json.dumps(stored_rooms()).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+def note(body, data):
+    os.makedirs("tmp/notes", exist_ok=True)
+    with open("tmp/notes/notes.jsonl", "ab") as f:
+        f.write(body.strip() + b"\n")
+
+# The rooms of the level editor.
+ROOMS = "levels/editor.json"
+def stored_rooms():
+    if not os.path.exists(ROOMS):
+        return {"open": None, "rooms": {}}
+    with open(ROOMS) as f:
+        return json.load(f)
+
+def rooms(body, data):
+    if not (isinstance(data, dict) and isinstance(data.get("open"), str) and isinstance(data.get("rooms"), dict)):
+        return "rooms is {open: id, rooms: {id: room or null}}"
+    store = stored_rooms()
+    for id, room in data["rooms"].items():
+        if room is None:
+            store["rooms"].pop(id, None)
+        else:
+            store["rooms"][id] = room
+    store["open"] = data["open"]
+    with open(ROOMS + ".part", "w") as f:
+        json.dump(store, f, separators=(",", ":"))
+    os.replace(ROOMS + ".part", ROOMS)
 
 socketserver.TCPServer.allow_reuse_address = True
 with socketserver.TCPServer(("", port), Handler) as httpd:

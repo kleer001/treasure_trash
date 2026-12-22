@@ -24,10 +24,21 @@
   .edge{ display:flex; gap:.3rem; justify-content:center; align-items:center }
   .edge.v{ flex-direction:column }
   .edge button{ padding:0 .5rem; min-width:2rem }
+  #status{ align-self:center; color:var(--muted) }
+  #note{ font:inherit; width:100%; resize:vertical; border:2px solid var(--line); border-radius:4px; padding:.3rem }
+  body.unsaved{ outline:6px solid #ff4b3e; outline-offset:-6px }
+  body.unsaved #status{ color:#c0291e; font-weight:700 }
 </style>
 </head>
 <body>
 <div class="side">
+  <div class="row" id="rooms"></div>
+  <div class="row">
+    <button id="new">new</button>
+    <button id="delete">delete</button>
+    <span id="status">saved</span>
+  </div>
+  <textarea id="note" rows="3" placeholder="note"></textarea>
   <div class="row">
     <button id="paint-wall">wall</button>
     <button id="paint-water">water</button>

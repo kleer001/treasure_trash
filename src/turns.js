@@ -17,12 +17,17 @@ export function createTurns() {
     /** The moves that made the board, as `lurd` letters. With the level, they make a replay. */
     get path() { return played().map(h => h.dir).join(''); },
     get won() { return won; },
+    /** The level: the board that the last edit left, as `{ board, faces }`. */
+    get level() {
+      const first = played()[0];
+      return first ? { board: first.board, faces: first.decor } : { board: state, faces: decor };
+    },
     /** The aimed direction, or null. */
     get armed() { return armed; },
 
-    /** Starts again from `board`, with no history. */
-    reset(board) {
-      state = board; history = []; decor = null; won = false; armed = null;
+    /** Starts again from `board`, wearing `faces`, with no history. */
+    reset(board, faces = null) {
+      state = board; history = []; decor = faces; won = false; armed = null;
     },
 
     /** A direction key. `moving`: a move still plays on the stage. `arm`: the room arms its actions. */

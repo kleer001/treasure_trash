@@ -5,6 +5,7 @@ import { createProgress } from './progress.js';
 import { installFocusReclaim } from './focus.js';
 import { createDebugLog, probeBoard } from './debug.js';
 import { KEY, pageKey } from './keys.js';
+import { postJson } from './devPost.js';
 import { createCrow, createCrowMemory, TUNING } from './crow.js';
 import { createCrowDebug } from './crowDebug.js';
 import { createWatch } from './crowWatch.js';
@@ -67,8 +68,7 @@ let wipeSet = WIPE;
 const winWipe = createWinWipe({ pixel: PIXEL, settings: () => wipeSet, room: () => play.cur, crow: () => crow, now,
   clock, since, chime: () => sound.chime(), kick });
 
-const sendNote = note => fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(note) }).then(r => { if(!r.ok) throw new Error(`HTTP ${r.status}`); });
+const sendNote = note => postJson('/notes', note);
 if(new URLSearchParams(location.search).has('wipe'))
   wipeSet = createWipeTune(document.getElementById('wtune'), WIPE, {
     replay: () => { if(!play.won && !board.moving && !winWipe.live) winWipe.start(true); },
