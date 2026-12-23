@@ -3,7 +3,7 @@ import { createTurns } from './turns.js';
 import { createLiveBoard } from './liveBoard.js';
 import { probeBoard } from './debug.js';
 import { KEY, pageKey } from './keys.js';
-import { emptyBoard, pickUp, setDown, turn, paint, wipe, hasPaint, resize, settled, PAINT_NAMES } from './place.js';
+import { emptyBoard, pickUp, setDown, turn, paint, wipe, wipesAt, resize, settled, PAINT_NAMES } from './place.js';
 import { shelfBoard } from './shelf.js';
 import { stageFrom, carryLook, decorOf } from './stage.js';
 import { stateKey } from './rules.js';
@@ -131,7 +131,7 @@ boardCv.addEventListener('pointerdown', e => {
   if (!at) return;
   e.preventDefault();
   if (brush) {
-    press = { stroke: { name: brush, wipes: hasPaint(turns.state, at, brush), done: new Set(), started: false } };
+    press = { stroke: { name: brush, wipes: wipesAt(turns.state, at, brush), done: new Set(), started: false } };
     strokeAt(press.stroke, at);
   } else press = { source: 'room', at, x: e.clientX, y: e.clientY, cartToo: e.shiftKey };
 });

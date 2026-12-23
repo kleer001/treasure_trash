@@ -142,7 +142,7 @@ export function turn(s, at) {
 }
 
 /** The grounds a stroke lays, by name: whether a cell has it, and how it is laid and taken off. */
-const PAINTS = {
+const GROUNDS = {
   wall: {
     on: c => c.wall,
     lay: c => Object.assign(c, floor(),
@@ -166,9 +166,18 @@ const PAINTS = {
     off: c => { c.grate = false; },
   },
 };
+// Bare floor: every ground taken off. It has no `off`, so a stroke of it never wipes.
+const BARE = {
+  on: c => Object.values(GROUNDS).every(g => !g.on(c)),
+  lay: c => { for (const g of Object.values(GROUNDS)) if (g.on(c)) g.off(c); },
+};
+const { wall, ...laid } = GROUNDS;
+const PAINTS = { wall, floor: BARE, ...laid, erase: BARE };
 export const PAINT_NAMES = Object.keys(PAINTS);
 
 export const hasPaint = (s, at, name) => PAINTS[name].on(cell(s, ...at));
+/** Whether a stroke of paint `name` that starts on cell `at` takes that paint off. */
+export const wipesAt = (s, at, name) => !!PAINTS[name].off && hasPaint(s, at, name);
 
 /** Lays the paint `name` on cell `at`, where no thing stands. */
 export function paint(s, at, name) {

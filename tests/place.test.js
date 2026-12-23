@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toState, toGrid, toWater, toCart } from '../src/format.js';
 import { NONE, BAG, CAN_FULL, TRASH, FURNITURE, SPONGE, MAG_R, GLASS, TAR, cell, inAHold, hasLiquid } from '../src/rules.js';
-import { emptyBoard, pickUp, setDown, turn, paint, wipe, hasPaint, resize, settled } from '../src/place.js';
+import { emptyBoard, pickUp, setDown, turn, paint, wipe, hasPaint, wipesAt, resize, settled } from '../src/place.js';
 
 const B = (grid, water, cart) => toState({ id: 't', grid, water, cart });
 const looks = s => [toGrid(s), toWater(s), toCart(s)];
@@ -176,4 +176,15 @@ test('a board with no raccoon settles its magnets', () => {
   let s = setDown(emptyBoard(5, 1), { kind: 'loose', o: MAG_R }, [0, 0]).board;
   s = setDown(s, { kind: 'loose', o: CAN_FULL }, [3, 0]).board;
   assert.deepEqual(toGrid(settled(s)), ['qC---']);
+});
+
+test('floor and erase take every ground off, and a stroke of them never wipes', () => {
+  const grounds = ['wall', 'water', 'grease', 'tar', 'grate'];
+  const s = grounds.reduce((b, name, x) => paint(b, [x, 0], name), emptyBoard(grounds.length, 1));
+  for (const brush of ['floor', 'erase']) {
+    const bare = grounds.reduce((b, _, x) => paint(b, [x, 0], brush), s);
+    for (const [x] of grounds.entries()) for (const g of grounds) assert.ok(!hasPaint(bare, [x, 0], g), `${brush}: ${g} on ${x}`);
+    assert.equal(paint(bare, [0, 0], brush), null);
+    assert.equal(wipesAt(bare, [0, 0], brush), false);
+  }
 });
