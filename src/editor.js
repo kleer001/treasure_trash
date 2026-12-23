@@ -183,6 +183,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'r' || e.key === 'R') toLevel();
 });
 $('undo').onclick = undo;
+$('clear').onclick = () => commit(emptyBoard(turns.state.cols, turns.state.rows));
 $('reset').onclick = toLevel;
 
 // ---- check level ----
