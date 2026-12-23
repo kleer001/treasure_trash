@@ -27,6 +27,30 @@ const shelfView = await createLiveBoard({ cv: shelfCv, pixel: true, state: () =>
   look: () => ({ armed: null, fan: false }), drawn: () => fit(shelfCv, $('shelfwrap')) });
 shelfView.rest(SEED, null);
 
+// The thing in hand, drawn on a board of its own size that follows the pointer.
+const ghostCv = $('ghost');
+let ghost = null;
+const ghostView = await createLiveBoard({ cv: ghostCv, pixel: true, state: () => ghost.board, onFlash: () => {},
+  look: () => ({ armed: null, fan: false }), drawn: () => {} });
+
+function showGhost(thing, e) {
+  const cells = thing.cells ?? [[0, 0]], xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
+  const at = [-Math.min(...xs), -Math.min(...ys)];
+  const board = setDown(emptyBoard(Math.max(...xs) + at[0] + 1, Math.max(...ys) + at[1] + 1), thing, at).board;
+  ghost = { board, at };
+  ghostView.clear(); ghostView.rest(SEED, null); ghostView.render();
+  const k = boardCv.getBoundingClientRect().width / boardCv.width;
+  ghostCv.style.width = `${ghostCv.width * k}px`; ghostCv.style.height = `${ghostCv.height * k}px`;
+  ghostCv.hidden = false;
+  moveGhost(e);
+}
+function moveGhost(e) {
+  const r = ghostCv.getBoundingClientRect(), cs = r.width / ghost.board.cols;
+  ghostCv.style.left = `${e.clientX - (ghost.at[0] + 0.5) * cs}px`;
+  ghostCv.style.top = `${e.clientY - (ghost.at[1] + 0.5) * cs}px`;
+}
+function hideGhost() { ghostView.clear(); ghostCv.hidden = true; }
+
 // ---- edits ----
 
 /** The sprites that `thing` stands as, set down alone on the room with its pressed cell on `at`. */
@@ -136,12 +160,14 @@ boardCv.addEventListener('pointerdown', e => {
   } else press = { source: 'room', at, x: e.clientX, y: e.clientY, cartToo: e.shiftKey };
 });
 shelfCv.addEventListener('pointerdown', e => {
-  const at = cellOf(shelfCv, shelf, e);
-  if (!at || !pickUp(shelf, at)) return;
+  const at = cellOf(shelfCv, shelf, e), up = at && pickUp(shelf, at);
+  if (!up) return;
   e.preventDefault();
   press = { source: 'shelf', at, x: e.clientX, y: e.clientY };
+  showGhost(up.thing, e);
 });
 addEventListener('pointermove', e => {
+  if (!ghostCv.hidden) moveGhost(e);
   if (!press?.stroke) return;
   const at = cellOf(boardCv, turns.state, e);
   if (at) strokeAt(press.stroke, at);
@@ -149,6 +175,7 @@ addEventListener('pointermove', e => {
 addEventListener('pointerup', e => {
   const p = press;
   press = null;
+  if (!ghostCv.hidden) hideGhost();
   if (!p || p.stroke) return;
   if (p.source === 'room' && Math.hypot(e.clientX - p.x, e.clientY - p.y) < CLICK_PX) { turnAt(p.at); return; }
   carry(p.source, p.at, cellOf(boardCv, turns.state, e), p.cartToo);

@@ -14,6 +14,8 @@
   #shelfwrap{ flex:1 }
   canvas{ display:block; image-rendering:pixelated; touch-action:none; cursor:grab }
   canvas.painting{ cursor:crosshair }
+  #ghost{ position:fixed; pointer-events:none; opacity:.8 }
+  #ghost[hidden]{ display:none }
   .row{ display:flex; flex-wrap:wrap; gap:.4rem }
   button{ font:inherit; border:2px solid var(--ink); background:#fff; border-radius:4px; padding:.25rem .6rem; cursor:pointer }
   button:hover{ background:var(--panel) }
@@ -68,6 +70,7 @@
   <div class="edge v" style="grid-area:2 / 3"><button data-side="right" data-by="1">+</button><button data-side="right" data-by="-1">−</button></div>
   <div class="edge" style="grid-area:3 / 2"><button data-side="bottom" data-by="1">+</button><button data-side="bottom" data-by="-1">−</button></div>
 </div></div>
+<canvas id="ghost" hidden></canvas>
 <script type="module" src="src/editor.js"></script>
 </body>
 </html>
